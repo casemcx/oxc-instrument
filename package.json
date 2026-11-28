@@ -1,0 +1,16 @@
+{
+  "name": "oxc-instrument-monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter oxc-instrument build && pnpm --filter oxc-instrument-traffic build",
+    "build:wasm": "pnpm --filter oxc-instrument build:wasm",
+    "build:ts": "pnpm -r build:ts",
+    "test": "pnpm --filter oxc-instrument test && pnpm --filter oxc-instrument-traffic test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~6.0.0"
+  }
+}

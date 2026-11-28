@@ -1,0 +1,32 @@
+{
+  "name": "oxc-instrument-traffic",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "面向 Node.js 的流量染色条件与覆盖率采集运行时，配合 oxc-instrument 使用",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./auto": {
+      "types": "./dist/auto.d.ts",
+      "default": "./dist/auto.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:ts": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "oxc-instrument": "workspace:*"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+*.node
+.DS_Store
+
+# coverage build output
+dist-cov/

@@ -6,6 +6,7 @@ import type {
   TrafficContext,
 } from './types.ts'
 
+/** 归一化后的内部规则结构（附带自增 `id` 用于保持同优先级下的添加顺序） */
 export type NormalizedRule<TContext> = {
   id: number
   name?: string
@@ -16,6 +17,7 @@ export type NormalizedRule<TContext> = {
 
 let nextRuleId = 1
 
+/** 将函数式或对象式染色条件统一包装为 `NormalizedRule` */
 export function normalizeCondition<TContext>(
   condition: ColorCondition<TContext>,
 ): NormalizedRule<TContext> {
@@ -35,10 +37,12 @@ export function normalizeCondition<TContext>(
   }
 }
 
+/** 按优先级降序、同优先级按注册先后（`id` 升序）排列规则 */
 export function sortRules<TContext>(rules: NormalizedRule<TContext>[]): NormalizedRule<TContext>[] {
   return [...rules].sort((a, b) => b.priority - a.priority || a.id - b.id)
 }
 
+/** 依次求值已排序的染色规则，返回首个命中的非空颜色值 */
 export function evaluateRules<TContext>(
   rules: readonly NormalizedRule<TContext>[],
   context: TContext | undefined,
@@ -47,9 +51,11 @@ export function evaluateRules<TContext>(
   for (const rule of rules) {
     try {
       const matched = rule.test(context)
+      // 判定函数直接返回非空字符串时，以该字符串作为最终颜色
       if (typeof matched === 'string' && matched.length > 0) {
         return matched
       }
+      // 判定函数返回 true 时，取规则自身的 color 字段（支持字符串或动态计算函数）
       if (matched === true) {
         const resolved = typeof rule.color === 'function' ? rule.color(context) : rule.color
         if (typeof resolved === 'string' && resolved.length > 0) {
@@ -63,6 +69,7 @@ export function evaluateRules<TContext>(
   return undefined
 }
 
+/** 从 headers / query 字典中读取首个字符串值，支持大小写不敏感匹配 */
 function getRecordValue(
   record: Record<string, string | string[] | undefined> | undefined,
   keyName: string,
@@ -82,6 +89,7 @@ function getRecordValue(
   return undefined
 }
 
+/** Header / Query 值的匹配器类型：精确字符串、正则、白名单数组、值->颜色映射表或自定义函数 */
 export type HeaderMatcher =
   | string
   | RegExp
@@ -89,6 +97,7 @@ export type HeaderMatcher =
   | Record<string, string>
   | ((value: string) => boolean | string | null | undefined)
 
+/** 根据 `matcher` 校验字段值并解析目标颜色，未命中返回 `false` */
 function matchValue(
   value: string | undefined,
   matcher: HeaderMatcher | undefined,
@@ -253,6 +262,7 @@ export function anyOf<TContext>(
   }
 }
 
+/** 解析声明式规则中的 `map` / `match` 字段，将 `/pattern/flags` 字符串转为 `RegExp` */
 function parseMatcher(rule: DeclarativeRule): HeaderMatcher | undefined {
   if (rule.map) return rule.map
   if (rule.match === undefined) return undefined

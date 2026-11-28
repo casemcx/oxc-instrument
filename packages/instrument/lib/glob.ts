@@ -3,9 +3,11 @@
  * 支持 `*`、`**`、`?`、字符类 `[...]` 和花括号展开 `{a,b}`。
  */
 
+/** 递归展开花括号语法，例如 `src/*.{ts,tsx}` -> `['src/*.ts', 'src/*.tsx']` */
 function expandBraces(pattern: string): string[] {
   const start = pattern.indexOf('{')
   if (start === -1) return [pattern]
+  // 按嵌套深度定位与首个 `{` 配对的 `}`
   let depth = 0
   let end = -1
   for (let i = start; i < pattern.length; i++) {
@@ -24,6 +26,7 @@ function expandBraces(pattern: string): string[] {
   const body = pattern.slice(start + 1, end)
   const suffix = pattern.slice(end + 1)
 
+  // 仅在顶层深度按 `,` 拆分，保留内层嵌套花括号交由递归处理
   const parts: string[] = []
   let current = ''
   depth = 0
@@ -42,6 +45,7 @@ function expandBraces(pattern: string): string[] {
   return parts.flatMap((part) => expandBraces(prefix + part + suffix))
 }
 
+/** 将单个不含花括号的 glob 模式编译为等价正则表达式 */
 function globToRegExp(pattern: string): RegExp {
   const normalized = pattern.replace(/^\.\//, '')
   let re = '^'
@@ -49,6 +53,7 @@ function globToRegExp(pattern: string): RegExp {
     const ch = normalized[i]!
     if (ch === '*') {
       if (normalized[i + 1] === '*') {
+        // `**/` 匹配零或多层目录；末尾或独立 `**` 匹配任意字符
         if (normalized[i + 2] === '/') {
           re += '(?:.*/)?'
           i += 2
@@ -57,6 +62,7 @@ function globToRegExp(pattern: string): RegExp {
           i += 1
         }
       } else {
+        // 单 `*` 不跨路径分隔符 `/`
         re += '[^/]*'
       }
     } else if (ch === '?') {
@@ -67,6 +73,7 @@ function globToRegExp(pattern: string): RegExp {
         re += '\\['
       } else {
         let content = normalized.slice(i + 1, close)
+        // glob 取反符 `[!a-z]` 转换为正则 `[^a-z]`
         if (content.startsWith('!')) content = '^' + content.slice(1)
         re += `[${content}]`
         i = close
@@ -81,8 +88,10 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(re)
 }
 
+/** 正则编译结果缓存，避免同一 glob 反复解析 */
 const cache = new Map<string, RegExp[]>()
 
+/** 判断 POSIX 路径 `value` 是否匹配单条 glob 模式 */
 export function matchGlob(value: string, pattern: string): boolean {
   let regexes = cache.get(pattern)
   if (!regexes) {
@@ -92,6 +101,7 @@ export function matchGlob(value: string, pattern: string): boolean {
   return regexes.some((re) => re.test(value))
 }
 
+/** 判断 POSIX 路径 `value` 是否命中任意一条 glob 模式 */
 export function matchesAnyGlob(value: string, patterns: string[]): boolean {
   return patterns.some((pattern) => matchGlob(value, pattern))
 }

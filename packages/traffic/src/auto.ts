@@ -4,8 +4,10 @@ import { DEFAULT_ENDPOINT, installHttpHooks } from './hook.ts'
 import { defaultRuntime } from './index.ts'
 import type { DeclarativeRule, TrafficConfig, UnmatchedPolicy } from './types.ts'
 
+/** 默认按顺序查找的声明式流量染色配置文件名 */
 const DEFAULT_CONFIG_FILES = ['traffic.config.json', 'oxc-traffic.config.json']
 
+/** 读取 JSON 配置文件（优先 `OXC_TRAFFIC_CONFIG`，否则按默认文件名查找） */
 function loadConfigFile(cwd: string): TrafficConfig {
   const envPath = process.env.OXC_TRAFFIC_CONFIG
   const candidates = envPath
@@ -20,6 +22,7 @@ function loadConfigFile(cwd: string): TrafficConfig {
   return {}
 }
 
+/** 从 `OXC_TRAFFIC_*` 环境变量解析运行期配置覆盖项（优先级高于配置文件） */
 function loadEnvOverrides(): Partial<TrafficConfig> {
   const env = process.env
   const overrides: Partial<TrafficConfig> = {}
@@ -46,6 +49,7 @@ function loadEnvOverrides(): Partial<TrafficConfig> {
         : env.OXC_TRAFFIC_ENDPOINT
   }
 
+  // `OXC_TRAFFIC_RULES` 为完整 JSON 规则数组；`OXC_TRAFFIC_HEADER` 为逗号分隔的快捷 Header 列表
   if (env.OXC_TRAFFIC_RULES) {
     overrides.rules = JSON.parse(env.OXC_TRAFFIC_RULES) as DeclarativeRule[]
   } else if (env.OXC_TRAFFIC_HEADER) {

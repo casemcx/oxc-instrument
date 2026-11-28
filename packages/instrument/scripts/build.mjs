@@ -1,3 +1,9 @@
+/**
+ * `oxc-instrument` 包构建脚本：
+ * - `--wasm-only`：仅编译 Rust -> `wasm/oxc-instrument.wasm`
+ * - `--ts-only`：仅编译 TypeScript -> `dist/`
+ * - 默认依次执行 WASM 构建与 TS 编译
+ */
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -12,9 +18,11 @@ const args = new Set(process.argv.slice(2))
 const wasmOnly = args.has('--wasm-only')
 const tsOnly = args.has('--ts-only')
 
+/** 通过 `@napi-rs/cli` 编译单线程 `wasm32-wasip1` release 产物，并提取纯净 `.wasm` 文件到 `wasm/` 目录 */
 function buildWasm() {
   const cliPkgPath = require.resolve('@napi-rs/cli/package.json')
   const napiBin = path.resolve(path.dirname(cliPkgPath), 'dist/cli.js')
+  // 使用临时目录承载 napi-rs 生成的中间胶水文件，最终只保留 `.wasm` 产物
   const tmpOut = mkdtempSync(path.join(tmpdir(), 'oxc-instrument-wasm-'))
   try {
     execFileSync(
@@ -47,6 +55,7 @@ function buildWasm() {
   }
 }
 
+/** 编译 `lib/` 下 TypeScript 源码到 `dist/`，并为 CLI 入口添加可执行权限 */
 function buildTs() {
   const tsc = require.resolve('typescript/bin/tsc')
   const distDir = path.join(root, 'dist')

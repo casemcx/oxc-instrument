@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+/**
+ * `oxc-instrument` 命令行入口：解析参数并触发离线编译插桩构建。
+ */
 import { performance } from 'node:perf_hooks'
 import path from 'node:path'
 import { build } from './build.ts'
@@ -13,6 +16,7 @@ const HELP = `用法：oxc-instrument [build] [options]
   -h, --help           显示帮助
 `
 
+/** 轻量参数解析（兼容 Node >= 16，避免依赖 Node 18.3+ 的 `util.parseArgs`） */
 function parseCliArgs(argv: string[]): {
   config?: string
   cwd?: string

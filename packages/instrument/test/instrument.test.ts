@@ -190,3 +190,48 @@ test('插桩期回调：beforeInstrument 与 onInstrumented 可检查并改写�
   assert.equal(Object.keys(capturedMeta!.statementMap).length, 3)
   assert.ok(out.code.startsWith('/* instrumented */\n'))
 })
+
+test('goc 风格 blockMap：覆盖 class 定义行、类字段初始化、嵌套回调镂空，并跳过纯 TS 类型声明', () => {
+  const source = `import type { Foo } from './foo'
+export type Bar = { x: number }
+export interface Baz { y: string }
+
+export class Demo {
+  value = 1
+  constructor() {
+    this.value = 2
+  }
+  make() {
+    return (n: number) => {
+      if (n > 0) {
+        return this.value + n
+      }
+      return 0
+    }
+  }
+}
+`
+  const { meta } = instrument(source, '/src/demo.ts', { runtime: 'oxc-instrument-traffic' })
+  assert.ok(meta.blockMap)
+
+  const blocks = Object.values(meta.blockMap!)
+  // class 定义头（第 5 行）单独成块，不吞并整个类体
+  assert.ok(blocks.some((b) => b.loc.start.line === 5 && b.loc.end.line === 5 && b.stmts === 1))
+  // 类字段初始化（第 6 行）被插桩
+  assert.ok(blocks.some((b) => b.loc.start.line === 6 && b.loc.end.line === 6 && b.stmts === 1))
+  // constructor 方法体（第 7–9 行）
+  assert.ok(blocks.some((b) => b.loc.start.line === 7 && b.loc.end.line === 9 && b.stmts === 1))
+  // fnMap.decl 精确指向方法名而非整个方法体
+  assert.equal(meta.fnMap[0]!.name, 'constructor')
+  assert.equal(meta.fnMap[0]!.decl.start.line, 7)
+  assert.equal(meta.fnMap[0]!.decl.end.line, 7)
+  // 纯 TS type/interface（第 2–3 行）不计入语句或块
+  assert.ok(blocks.every((b) => b.loc.start.line !== 2 && b.loc.start.line !== 3))
+  // 内层箭头回调（第 11–16 行）与外层 make() 互不重叠：第 12–15 行仅归属于内层块
+  const lines12To15 = blocks.filter((b) => b.loc.start.line <= 12 && b.loc.end.line >= 15)
+  assert.equal(lines12To15.length, 0)
+  // if 条件块（第 11–12 行）、if 命中块（第 12–14 行）、else 后 return 0（第 15–16 行）独立切分
+  assert.ok(blocks.some((b) => b.loc.start.line === 11 && b.loc.end.line === 12))
+  assert.ok(blocks.some((b) => b.loc.start.line === 12 && b.loc.end.line === 14))
+  assert.ok(blocks.some((b) => b.loc.start.line === 15 && b.loc.end.line === 16))
+})

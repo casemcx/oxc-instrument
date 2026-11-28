@@ -18,6 +18,7 @@ import type {
   InstrumentOutput,
 } from './types.ts'
 
+/** WASM 侧接受的原始插桩参数（剔除 JS 回调函数字段） */
 type RawInstrumentOptions = {
   runtime?: string
   registerImport?: string
@@ -27,6 +28,7 @@ type RawInstrumentOptions = {
   branches?: boolean
 }
 
+/** WASM 侧返回的原始插桩结果（meta 为未解析的 JSON 字符串） */
 type RawInstrumentOutput = {
   code: string
   map: string
@@ -34,10 +36,12 @@ type RawInstrumentOutput = {
   meta: string
 }
 
+/** WASM 侧接受的原始编译参数 */
 type RawCompileOptions = Omit<CompileOptions, 'instrument' | 'beforeCompile' | 'onCompiled'> & {
   instrument?: RawInstrumentOptions
 }
 
+/** WASM 侧返回的原始编译结果 */
 type RawCompileOutput = {
   code: string
   map?: string
@@ -45,6 +49,7 @@ type RawCompileOutput = {
   coverageVar?: string
 }
 
+/** 从 WASM napi 模块导出的底层绑定接口 */
 type WasmBinding = {
   instrument: (
     code: string,
@@ -57,6 +62,7 @@ type WasmBinding = {
 // lib/ 与 dist/ 都在包根目录下一层，纯 WASM 产物位于 wasm/oxc-instrument.wasm
 const WASM_PATH = fileURLToPath(new URL('../wasm/oxc-instrument.wasm', import.meta.url))
 
+/** 进程级单例缓存，避免重复读取和实例化 WASM 模块 */
 let binding: WasmBinding | undefined
 
 /**
@@ -68,13 +74,16 @@ export function loadBinding(): WasmBinding {
   try {
     const wasmBytes = readFileSync(WASM_PATH)
     const wasi = new WASI({ version: 'preview1' })
+    // 预分配 1200 页（约 75 MiB）初始线性内存，最大 65536 页（4 GiB），满足大型文件 AST 解析需求
     const memory = new WebAssembly.Memory({ initial: 1200, maximum: 65536 })
     const { napiModule } = instantiateNapiModuleSync(wasmBytes, {
       context: createContext(),
+      // 单线程同步计算，不启动异步工作线程池，确保进程干净退出
       asyncWorkPoolSize: 0,
       wasi,
       plugins: [emnapiAsyncWorkPlugin, emnapiTSFNPlugin],
       overwriteImports(importObject) {
+        // 将 napi / emnapi 宿主符号与共享内存统一合并到 env 命名空间
         importObject.env = {
           ...importObject.env,
           ...importObject.napi,
@@ -84,6 +93,7 @@ export function loadBinding(): WasmBinding {
         return importObject
       },
       beforeInit({ instance }) {
+        // 触发 napi-rs 生成的模块注册函数，将 #[napi] 导出挂载到 napiModule.exports
         const exports = instance.exports as Record<string, unknown>
         for (const name of Object.keys(exports)) {
           if (name.startsWith('__napi_register__') && typeof exports[name] === 'function') {
@@ -103,6 +113,7 @@ export function loadBinding(): WasmBinding {
   }
 }
 
+/** 提取可序列化传给 WASM 的插桩字段（剥离 JS 回调函数） */
 function toRawInstrumentOptions(options?: InstrumentOptions): RawInstrumentOptions | undefined {
   if (!options) return undefined
   return {
@@ -145,7 +156,7 @@ export function compile(code: string, filename: string, options?: CompileOptions
   let output: CompileOutput
 
   if (insOpts?.onInstrumented) {
-    // 当调用方需要插桩后回调（可查看或改写插桩源码）时，分两步执行
+    // 当调用方需要插桩后回调（可查看或改写插桩源码）时，分两步执行：先插桩，再仅编译
     const instrumented = instrument(source, filename, insOpts)
     const raw = loadBinding().compile(instrumented.code, filename, {
       ...rest,
@@ -158,6 +169,7 @@ export function compile(code: string, filename: string, options?: CompileOptions
       coverageVar: instrumented.coverageVar,
     }
   } else {
+    // 无插桩后回调时，在单次 WASM 调用内完成插桩 + 编译 + sourcemap 合并，减少跨界序列化开销
     if (insOpts?.beforeInstrument) {
       source = insOpts.beforeInstrument({ code: source, filename }) ?? source
     }
@@ -204,7 +216,7 @@ export function createCallbackRegister(handlers: CallbackCounterHandlers): Cover
 
 /**
  * 将回调注册函数挂载到全局对象（默认 `globalThis`），配合 `globalRegister` 选项使用。
- * 返回清理函数用于卸载。
+ * 返回清理函数用于卸载并恢复原有属性。
  */
 export function attachGlobalRegister(
   name: string,

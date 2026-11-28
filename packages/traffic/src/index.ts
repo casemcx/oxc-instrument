@@ -24,6 +24,7 @@ export type * from './types.ts'
  */
 export const defaultRuntime = createTrafficRuntime({ globalVar: DEFAULT_GLOBAL_VAR })
 
+/** 透出默认运行时实例上的便捷方法，供业务与插桩产物直接按名导入 */
 export const register = defaultRuntime.register
 export const runWithContext = defaultRuntime.runWithContext
 export const enterContext = defaultRuntime.enterContext

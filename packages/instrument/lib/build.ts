@@ -19,25 +19,32 @@ export type { BuildError, BuildHooks, BuildResult }
 export type BuildOptions = {
   /** 直接传入配置；不传时按 `configFile` 或默认文件名加载 */
   config?: UserConfig
+  /** 显式指定的配置文件路径（相对 `cwd`） */
   configFile?: string
+  /** 构建工作目录，默认 `process.cwd()` */
   cwd?: string
   /** 附加构建回调（与 `config.hooks` 合并，均会触发） */
   hooks?: BuildHooks
 }
 
+/** 支持编译与插桩的 ESM 脚本扩展名 */
 const SCRIPT_EXTS = ['.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs']
+/** 类型声明文件（仅编译期使用，不输出运行时代码） */
 const DECLARATION_RE = /\.d\.[cm]?ts$/
+/** CommonJS 源文件（当前仅支持 ESM，会跳过并告警） */
 const CJS_RE = /\.c[jt]s$/
 const DEFAULT_OUT_DIR = 'dist-cov'
 /** tsconfig 解析时 "files 为空" / "No inputs were found"，由我们自己的 include 兜底 */
 const TS_NO_INPUTS = [18002, 18003]
 
+/** 将平台路径分隔符统一转换为 POSIX `/` 风格（用于 glob 匹配、sourcemap 与 ESM 导入说明符） */
 const toPosix = (p: string) => p.split(path.sep).join('/')
 
 function formatDiagnostic(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 }
 
+/** 解析 tsconfig.json（含 extends 继承与文件列表展开） */
 function parseTsconfig(file: string): ts.ParsedCommandLine {
   const host: ts.ParseConfigFileHost = {
     ...ts.sys,
@@ -54,6 +61,7 @@ function parseTsconfig(file: string): ts.ParsedCommandLine {
   return parsed
 }
 
+/** 将 TypeScript ScriptTarget 枚举映射为 Oxc 识别的 target 字符串 */
 function targetName(target: ts.ScriptTarget | undefined, warnings: string[]): string {
   // 默认 es2021，确保产物直接兼容 Node >= 16
   if (target === undefined) return 'es2021'
@@ -65,7 +73,7 @@ function targetName(target: ts.ScriptTarget | undefined, warnings: string[]): st
   return ts.ScriptTarget[target]!.toLowerCase()
 }
 
-/** tsconfig compilerOptions -> Rust 编译选项 */
+/** 将 tsconfig `compilerOptions` 转换为 Rust 侧 `CompileOptions` */
 export function toCompileOptions(options: ts.CompilerOptions, warnings: string[] = []): CompileOptions {
   const { module } = options
   if (module === ts.ModuleKind.CommonJS || module === ts.ModuleKind.AMD || module === ts.ModuleKind.UMD) {
@@ -97,6 +105,7 @@ export function toCompileOptions(options: ts.CompilerOptions, warnings: string[]
   }
 }
 
+/** 计算多个文件路径的最长公共父目录，用于在未指定 `rootDir` 时推导目录层级 */
 function commonDir(files: string[]): string {
   const dirs = files.map((f) => path.dirname(f).split(path.sep))
   const first = dirs[0] ?? []
@@ -109,6 +118,7 @@ function commonDir(files: string[]): string {
   return first.slice(0, length).join(path.sep) || path.sep
 }
 
+/** 计算源文件映射到 `outDir` 后的产物路径及扩展名（`.ts` -> `.js`、`.mts` -> `.mjs` 等） */
 function outputPath(file: string, rootDir: string, outDir: string, preserveJsx: boolean): string {
   const rel = path.relative(rootDir, file)
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
@@ -135,15 +145,18 @@ function resolveImportMap(
 ): Record<string, string> {
   const outFile = outOf(file)
   const map: Record<string, string> = {}
+  // 使用 TypeScript 轻量预处理器提取所有静态/动态导入说明符
   for (const { fileName: specifier } of ts.preProcessFile(source, true, true).importedFiles) {
     if (specifier in map) continue
     const resolved = ts.resolveModuleName(specifier, file, compilerOptions, ts.sys).resolvedModule
+    // 优先使用 tsconfig 解析结果（支持 paths 别名与目录 index）；非脚本相对资源则直接拼路径
     const target =
       resolved && !resolved.isExternalLibraryImport
         ? path.resolve(resolved.resolvedFileName)
         : specifier.startsWith('.')
           ? path.resolve(path.dirname(file), specifier)
           : undefined
+    // 仅改写落在本次构建输出集合内的模块，外部依赖保持原样
     if (!target || !targets.has(target)) continue
     const next = relativeSpecifier(outFile, outOf(target))
     if (next !== specifier) map[specifier] = next
@@ -151,11 +164,13 @@ function resolveImportMap(
   return map
 }
 
+/** 生成从 `fromFile` 指向 `toFile` 的合法 ESM 相对导入说明符（始终带 `./` 或 `../` 前缀） */
 function relativeSpecifier(fromFile: string, toFile: string): string {
   const rel = toPosix(path.relative(path.dirname(fromFile), toFile))
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
+/** 合并配置文件与调用参数两处的生命周期钩子，按 `a -> b` 顺序串联执行 */
 function mergeHooks(a?: BuildHooks, b?: BuildHooks): BuildHooks {
   if (!a) return b ?? {}
   if (!b) return a
@@ -186,6 +201,13 @@ function mergeHooks(a?: BuildHooks, b?: BuildHooks): BuildHooks {
   }
 }
 
+/**
+ * 执行项目级离线构建：
+ * 1. 加载配置与 tsconfig
+ * 2. 扫描待编译脚本与静态资源
+ * 3. 判定插桩范围并解析自定义运行时路径
+ * 4. 并发执行插桩、编译、导入改写、sourcemap 输出与资源复制
+ */
 export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   const cwd = path.resolve(options.cwd ?? process.cwd())
   const { config, configDir } = options.config
@@ -195,7 +217,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   const resolve = (p: string) => path.resolve(configDir, p)
   const warnings: string[] = []
 
-  // 1. tsconfig
+  // 1. 解析 tsconfig 并推导输出目录与 sourcemap 模式
   const tsconfigPath = config.tsconfig ? resolve(config.tsconfig) : resolve('tsconfig.json')
   if (config.tsconfig && !existsSync(tsconfigPath)) {
     throw new Error(`tsconfig 不存在：${tsconfigPath}`)
@@ -209,7 +231,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
     config.sourceMap ??
     (compilerOptions.inlineSourceMap ? 'inline' : (compilerOptions.sourceMap ?? true))
 
-  // 2. 文件列表：配置里的 include 优先，否则使用 tsconfig 解析结果
+  // 2. 收集输入文件：配置里的 include 优先，否则使用 tsconfig 解析结果；过滤掉 outDir 与 node_modules
   const exclude = config.exclude ?? ['node_modules']
   const candidates = config.include
     ? ts.sys.readDirectory(configDir, undefined, exclude, config.include).map((f) => path.resolve(f))
@@ -223,6 +245,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
     )
   }
 
+  // 将输入文件拆分为可编译 ESM 脚本与非脚本静态资源，并忽略 `.d.ts` / `.cjs` / `.cts`
   const scripts = files.filter((f) => SCRIPT_EXTS.includes(path.extname(f)) && !DECLARATION_RE.test(f))
   const assets = files.filter(
     (f) => !SCRIPT_EXTS.includes(path.extname(f)) && !DECLARATION_RE.test(f) && !CJS_RE.test(f),
@@ -237,13 +260,14 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   const preserveJsx = compileOptions.jsx === 'preserve'
   const outOf = (file: string) => outputPath(file, rootDir, outDir, preserveJsx)
 
-  // 3. 插桩范围与运行时
+  // 3. 计算插桩范围与自定义运行时模块的导入路径
   const instrumentConfig = config.instrument === false ? undefined : (config.instrument ?? {})
   const runtime = config.runtime && config.runtime !== 'istanbul' ? config.runtime : undefined
   const isRelativeRuntime = Boolean(runtime && /^\.\.?\//.test(runtime))
   const isAbsoluteRuntime = Boolean(runtime && path.isAbsolute(runtime))
   const runtimeFile =
     runtime && (isRelativeRuntime || isAbsoluteRuntime) ? resolve(runtime) : undefined
+  // 若 runtime 是本地文件且也参与编译，则指向其编译产物；否则按相对路径或 file:// URL 引用
   const runtimeFor = (outFile: string) => {
     if (!runtimeFile) return runtime
     if (scripts.includes(runtimeFile)) return relativeSpecifier(outFile, outOf(runtimeFile))
@@ -251,6 +275,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   }
 
   const shouldInstrumentByPath = (file: string) => {
+    // 自定义运行时文件本身不能被插桩，否则会产生模块初始化循环递归
     if (!instrumentConfig || file === runtimeFile) return false
     const rel = toPosix(path.relative(configDir, file))
     return (
@@ -259,7 +284,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
     )
   }
 
-  // 4. 编译
+  // 4. 并发编译所有脚本文件
   const importTargets = new Set([...scripts, ...(config.copyAssets === false ? [] : assets)])
   const resolveOptions: ts.CompilerOptions = {
     ...compilerOptions,
@@ -317,6 +342,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
         let coverageVar: string | undefined
 
         if (instrumentOpts && hooks.onInstrumented) {
+          // 存在异步 onInstrumented 钩子时，拆分为「先插桩 -> 触发钩子 -> 再编译」
           const ins = runInstrument(source, file, instrumentOpts)
           const modified = await hooks.onInstrumented({
             file,
@@ -363,6 +389,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
           if (typeof modified === 'string') code = modified
         }
 
+        // 修正 sourcemap 中的 file 与 sources 相对路径，再按模式写入独立 .map 或 base64 内联注释
         if (rawMap) {
           const map = JSON.parse(rawMap) as { file?: string; sources: string[] }
           map.file = path.basename(outFile)
@@ -391,6 +418,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
     }),
   )
 
+  // 5. 复制非脚本静态资源（如 .json）
   if (config.copyAssets !== false) {
     await Promise.all(
       assets.map(async (file) => {
@@ -408,6 +436,7 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
     )
   }
 
+  // 对并发写入的文件列表排序，保证构建结果确定性
   for (const list of [result.compiled, result.instrumented, result.copied]) list.sort()
   await hooks.onBuildEnd?.(result)
   return result

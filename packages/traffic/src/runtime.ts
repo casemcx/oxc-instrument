@@ -22,11 +22,15 @@ import type {
   UnmatchedPolicy,
 } from './types.ts'
 
+/** 默认未命中染色条件时归入的颜色名 */
 export const DEFAULT_COLOR = 'default'
+/** 默认挂载到 `globalThis` 上的分桶覆盖率变量名 */
 export const DEFAULT_GLOBAL_VAR = '__traffic_coverage__'
 
+/** 单个已注册文件的运行期状态：元信息 + 按颜色索引的覆盖率对象引用（与 `store[color][path]` 共享同一对象） */
 type FileState = { meta: FileMeta; byColor: Map<string, FileCoverageData> }
 
+/** 根据 `FileMeta` 初始化所有计数为 0 的标准 Istanbul `FileCoverageData` */
 function createFileCoverage(meta: FileMeta): FileCoverageData {
   const s: Record<string, number> = {}
   for (const key of Object.keys(meta.statementMap)) s[key] = 0
@@ -39,6 +43,11 @@ function createFileCoverage(meta: FileMeta): FileCoverageData {
   return { ...meta, s, f, b }
 }
 
+/**
+ * 将按颜色分桶的覆盖率总表挂载到 `globalThis[globalVar]`：
+ * - 若传入 `existing`，直接将其挂到新的全局变量名上
+ * - 若全局同名对象已存在且为普通对象，直接复用（兼容多入口/热重载场景）
+ */
 function mountGlobalStore(
   globalVar: string | false | undefined,
   existing?: Record<string, CoverageMapData>,
@@ -105,6 +114,7 @@ export type TrafficRuntime<TContext = TrafficContext> = CoverageRuntime & {
   resetCoverage: (color?: string) => void
 }
 
+/** 创建独立的流量染色运行时实例（拥有独立的 `AsyncLocalStorage`、规则集与覆盖率分桶） */
 export function createTrafficRuntime<TContext = TrafficContext>(
   options: TrafficRuntimeOptions<TContext> = {},
 ): TrafficRuntime<TContext> {
@@ -116,6 +126,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
       ? options.globalVar
       : undefined
 
+  // 合并编程式 `conditions` 与声明式 `rules`，并按优先级排序
   const initialConditions: ColorCondition<TContext>[] = [
     ...(options.conditions ?? []),
     ...((options.rules ?? []).map(compileDeclarativeRule) as unknown as ColorCondition<TContext>[]),
@@ -131,6 +142,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
   if (options.onHit) hitListeners.add(options.onHit)
   if (options.onRegister) registerListeners.add(options.onRegister)
 
+  /** 确保 `color` 对应的分桶存在，并为所有已注册文件补齐初始 0 计数对象 */
   function ensureColorBucket(color: string): CoverageMapData {
     let bucket = store[color]
     if (!bucket) {
@@ -147,6 +159,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
     return bucket
   }
 
+  /** 获取指定文件在指定颜色分桶下的实时计数对象（惰性初始化） */
   function coverageOf(state: FileState, color: string): FileCoverageData {
     let cov = state.byColor.get(color)
     if (!cov) {
@@ -161,6 +174,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
     return cov
   }
 
+  /** 按优先级链判定命中颜色：1. 自定义解析器 -> 2. 染色条件规则 -> 3. 上下文显式 color */
   function resolveMatchedColor(context: TContext | undefined): string | undefined {
     // 1. 自定义解析器优先
     if (customResolver) {
@@ -189,6 +203,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
     return unmatchedPolicy === 'ignore' ? undefined : defaultColor
   }
 
+  /** 向所有 `onHit` 监听器派发单次命中事件（单个监听器抛错不影响其他监听器与业务） */
   function emitHit(
     kind: 's' | 'f' | 'b',
     meta: FileMeta,
@@ -207,8 +222,10 @@ export function createTrafficRuntime<TContext = TrafficContext>(
     }
   }
 
+  /** 插桩文件模块加载时调用：登记文件元信息并返回语句/函数/分支计数器 */
   function register(meta: FileMeta): FileCounter {
     let state = files.get(meta.path)
+    // 首次注册或源码 hash 变化（如热重载）时，重建文件状态并同步到所有已有颜色分桶
     if (!state || state.meta.hash !== meta.hash) {
       state = { meta, byColor: new Map() }
       files.set(meta.path, state)
@@ -262,6 +279,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
   }
 
   function runWithColor<T>(color: string, fn: () => T): T {
+    // 继承当前上下文中的其余字段（如 headers/tags），仅覆盖 color
     const current = als.getStore()
     const next =
       current && typeof current === 'object'
@@ -276,6 +294,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
 
   function setGlobalVar(name: string | false): void {
     const g = globalThis as Record<string, unknown>
+    // 切换名称或关闭挂载时，仅清理指向当前 store 的旧全局变量，避免误删外部对象
     if (globalVarName && g[globalVarName] === store && globalVarName !== name) {
       delete g[globalVarName]
     }
@@ -347,6 +366,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
   function getCoverage(color: string = defaultColor): CoverageMapData {
     const existing = store[color]
     if (existing) return existing
+    // 尚未命中过该颜色时，返回只读的 0 计数快照（不污染 store）
     const result: CoverageMapData = {}
     for (const [filePath, { meta }] of files) {
       result[filePath] = createFileCoverage(meta)
@@ -364,6 +384,7 @@ export function createTrafficRuntime<TContext = TrafficContext>(
 
   function resetCoverage(color?: string): void {
     if (color === undefined) {
+      // 保持 `store` 对象引用不变（globalThis[globalVar] 仍指向同一对象），原地删除所有颜色键
       for (const k of Object.keys(store)) delete store[k]
       for (const state of files.values()) state.byColor.clear()
       return

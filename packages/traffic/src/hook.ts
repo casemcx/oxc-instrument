@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { TrafficRuntime } from './runtime.ts'
 import type { CoverageMapData, TrafficContext } from './types.ts'
 
+/** 默认暴露的覆盖率查询/重置 HTTP 端点路径 */
 export const DEFAULT_ENDPOINT = '/__traffic_coverage__'
 
 export type HttpHookOptions = {
@@ -13,6 +14,7 @@ export type HttpHookOptions = {
   cwd?: string
 }
 
+/** 单文件覆盖率汇总统计（用于 `?summary=1` 精简输出） */
 export type FileSummary = {
   file: string
   statements: { hit: number; total: number }
@@ -20,6 +22,7 @@ export type FileSummary = {
   branches: { hit: number; total: number }
 }
 
+/** 标记原型或函数已被 monkey-patch，保证 `installHttpHooks` 幂等、避免重复包装 */
 const PATCHED = Symbol.for('oxc-instrument-traffic.http-hooked')
 
 type HookState = {
@@ -28,8 +31,10 @@ type HookState = {
   cwd: string
 }
 
+/** 当前生效的 Hook 配置（重复调用 `installHttpHooks` 时原地热更新，无需重新 patch） */
 let activeState: HookState | undefined
 
+/** 将 `URLSearchParams` 转为 `Record<string, string | string[]>`，同名参数保留数组 */
 function searchParamsToRecord(params: URLSearchParams): Record<string, string | string[]> {
   const result: Record<string, string | string[]> = {}
   for (const [key, value] of params.entries()) {
@@ -45,6 +50,7 @@ function searchParamsToRecord(params: URLSearchParams): Record<string, string | 
   return result
 }
 
+/** 规范化端点路径：补齐前导 `/`；传 `false` 或空字符串时禁用端点 */
 function normalizeEndpoint(endpoint: string | false | undefined): string | false {
   if (endpoint === false) return false
   const value = endpoint ?? DEFAULT_ENDPOINT
@@ -52,6 +58,7 @@ function normalizeEndpoint(endpoint: string | false | undefined): string | false
   return value.startsWith('/') ? value : `/${value}`
 }
 
+/** 将标准 `CoverageMapData` 聚合为按文件排序的命中数摘要（过滤完全未命中的文件） */
 export function summarizeCoverageMap(covMap: CoverageMapData, cwd = process.cwd()): FileSummary[] {
   const rows: FileSummary[] = []
   for (const [filePath, data] of Object.entries(covMap)) {
@@ -75,11 +82,30 @@ export function summarizeCoverageMap(covMap: CoverageMapData, cwd = process.cwd(
   return rows.sort((a, b) => a.file.localeCompare(b.file))
 }
 
+type EndpointResponse = {
+  status: number
+  contentType: string
+  body: string
+}
+
+function jsonResponse(status: number, body: unknown): EndpointResponse {
+  return {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(body),
+  }
+}
+
+/**
+ * 处理内置覆盖率查询与重置端点，非端点请求返回 `undefined` 交由业务继续处理：
+ * - `GET <endpoint>[?color=...][&summary=1]`：导出完整 Istanbul JSON 或摘要
+ * - `DELETE <endpoint>[?color=...]` 或 `<endpoint>/reset[?color=...]`：清空对应颜色/全部计数
+ */
 function handleEndpoint(
   state: HookState,
   method: string,
   url: URL,
-): { status: number; body: unknown } | undefined {
+): EndpointResponse | undefined {
   const ep = state.endpoint
   if (!ep) return undefined
   const isBase = url.pathname === ep
@@ -91,14 +117,15 @@ function handleEndpoint(
 
   if (isReset || upper === 'DELETE') {
     state.runtime.resetCoverage(color)
-    return {
-      status: 200,
-      body: { ok: true, reset: color ?? 'all', colors: state.runtime.getColors() },
-    }
+    return jsonResponse(200, {
+      ok: true,
+      reset: color ?? 'all',
+      colors: state.runtime.getColors(),
+    })
   }
 
   if (upper !== 'GET') {
-    return { status: 405, body: { error: 'Method Not Allowed' } }
+    return jsonResponse(405, { error: 'Method Not Allowed' })
   }
 
   const summary = url.searchParams.get('summary')
@@ -107,16 +134,13 @@ function handleEndpoint(
   if (color) {
     const cov = state.runtime.getCoverage(color)
     if (wantSummary) {
-      return {
-        status: 200,
-        body: {
-          globalVar: state.runtime.getGlobalVar(),
-          color,
-          files: summarizeCoverageMap(cov, state.cwd),
-        },
-      }
+      return jsonResponse(200, {
+        globalVar: state.runtime.getGlobalVar(),
+        color,
+        files: summarizeCoverageMap(cov, state.cwd),
+      })
     }
-    return { status: 200, body: cov }
+    return jsonResponse(200, cov)
   }
 
   const all = state.runtime.getAllCoverage()
@@ -125,19 +149,17 @@ function handleEndpoint(
     for (const [c, map] of Object.entries(all)) {
       byColor[c] = summarizeCoverageMap(map, state.cwd)
     }
-    return {
-      status: 200,
-      body: {
-        globalVar: state.runtime.getGlobalVar(),
-        colors: Object.keys(all).sort(),
-        summary: byColor,
-      },
-    }
+    return jsonResponse(200, {
+      globalVar: state.runtime.getGlobalVar(),
+      colors: Object.keys(all).sort(),
+      summary: byColor,
+    })
   }
 
-  return { status: 200, body: all }
+  return jsonResponse(200, all)
 }
 
+/** 拦截 Node.js `http.Server` / `https.Server` 的 `'request'` 事件派发，自动建立流量上下文 */
 function patchNodeServer(ServerCtor: { prototype: { emit: (...args: unknown[]) => boolean } }): void {
   const proto = ServerCtor.prototype as unknown as Record<PropertyKey, unknown>
   if (proto[PATCHED]) return
@@ -157,12 +179,12 @@ function patchNodeServer(ServerCtor: { prototype: { emit: (...args: unknown[]) =
         parsedUrl = new URL('/', 'http://localhost')
       }
 
+      // 命中覆盖率内置端点时直接响应，不进入业务处理链路
       const endpointRes = handleEndpoint(state, req.method ?? 'GET', parsedUrl)
       if (endpointRes) {
-        const json = JSON.stringify(endpointRes.body)
         res.statusCode = endpointRes.status
-        res.setHeader('content-type', 'application/json; charset=utf-8')
-        res.end(json)
+        res.setHeader('content-type', endpointRes.contentType)
+        res.end(endpointRes.body)
         return true
       }
 
@@ -171,6 +193,7 @@ function patchNodeServer(ServerCtor: { prototype: { emit: (...args: unknown[]) =
         query: searchParamsToRecord(parsedUrl.searchParams),
         path: parsedUrl.pathname,
       }
+      // 在 AsyncLocalStorage 上下文中触发原始 request 监听链，实现整条异步链路透明染色
       return state.runtime.runWithContext(ctx, () => origEmit.apply(this, args))
     }
     return origEmit.apply(this, args)
@@ -183,6 +206,7 @@ type BunLike = {
   }
 }
 
+/** 拦截 Bun 运行时的 `Bun.serve({ fetch })`，在每次请求进入 `fetch` 前注入流量上下文 */
 function patchBunServe(): void {
   const bun = (globalThis as unknown as { Bun?: BunLike }).Bun
   if (!bun || typeof bun.serve !== 'function' || bun.serve[PATCHED]) return
@@ -220,9 +244,9 @@ function patchBunServe(): void {
 
         const endpointRes = handleEndpoint(state, req.method ?? 'GET', parsedUrl)
         if (endpointRes) {
-          return new Response(JSON.stringify(endpointRes.body), {
+          return new Response(endpointRes.body, {
             status: endpointRes.status,
-            headers: { 'content-type': 'application/json; charset=utf-8' },
+            headers: { 'content-type': endpointRes.contentType },
           })
         }
 
@@ -238,6 +262,7 @@ function patchBunServe(): void {
         return state.runtime.runWithContext(ctx, () => origFetch.call(serveOptions, req, ...fetchArgs))
       }
 
+      // 浅拷贝 options 并保留原型链，避免修改调用方传入的原始对象
       const nextOptions = Object.assign(
         Object.create(Object.getPrototypeOf(serveOptions) as object | null),
         serveOptions,

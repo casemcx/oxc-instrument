@@ -8,4 +8,5 @@ export * from './rate-limiter';
 export * from './request-id';
 export * from './security-headers';
 export * from './timeout';
+export * from './traffic';
 export * from './validate';

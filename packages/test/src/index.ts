@@ -4,6 +4,7 @@ import {
   bodyLimit,
   compress,
   cors,
+  initTraffic,
   logger,
   notFound,
   onError,
@@ -11,10 +12,14 @@ import {
   requestId,
   securityHeaders,
   timeout,
+  traffic,
 } from './middleware';
+
+initTraffic();
 
 const app = new Hono();
 
+app.use(traffic);
 app.use(requestId);
 app.use(timeout);
 app.use(cors);

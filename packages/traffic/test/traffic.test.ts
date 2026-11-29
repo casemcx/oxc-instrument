@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
-import http from 'node:http'
 import { test } from 'node:test'
 import {
   DEFAULT_COLOR,
   allOf,
   anyOf,
   createTrafficRuntime,
-  installHttpHooks,
   matchField,
   matchHeader,
   matchTag,
@@ -221,55 +219,4 @@ test('声明式规则 configure() + 全局变量实时存储 globalThis[globalVa
   assert.deepEqual(Object.keys(globalStore), [])
   rt.setGlobalVar(false)
   assert.equal((globalThis as Record<string, unknown>)[varName], undefined)
-})
-
-test('installHttpHooks：自动拦截 node:http 提取 Header 并提供覆盖率查询端点', async () => {
-  const varName = '__test_http_traffic_cov__'
-  const rt = createTrafficRuntime()
-  rt.configure({
-    globalVar: varName,
-    unmatched: 'ignore',
-    rules: [{ header: 'x-dye-color' }],
-  })
-  installHttpHooks(rt, { endpoint: '/__cov__' })
-  const counter = rt.register(DEMO_META)
-
-  const server = http.createServer(async (req, res) => {
-    counter.f(0)
-    await new Promise((r) => setTimeout(r, 10))
-    if (req.url === '/ok') {
-      counter.b(0, 0)
-      counter.s(0)
-    } else {
-      counter.b(0, 1)
-      counter.s(1)
-    }
-    res.end('ok')
-  })
-
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
-  const addr = server.address() as { port: number }
-  const base = `http://127.0.0.1:${addr.port}`
-
-  try {
-    await Promise.all([
-      fetch(`${base}/ok`, { headers: { 'X-Dye-Color': 'red' } }),
-      fetch(`${base}/other`, { headers: { 'x-dye-color': 'blue' } }),
-      fetch(`${base}/ok`),
-    ])
-
-    const allRes = await fetch(`${base}/__cov__`)
-    const all = (await allRes.json()) as Record<string, CoverageMapData>
-    assert.deepEqual(Object.keys(all).sort(), ['blue', 'red'])
-    assert.deepEqual(all.red![DEMO_META.path]!.b[0], [1, 0])
-    assert.deepEqual(all.blue![DEMO_META.path]!.b[0], [0, 1])
-
-    const delRes = await fetch(`${base}/__cov__`, { method: 'DELETE' })
-    const delJson = (await delRes.json()) as { ok: boolean; colors: string[] }
-    assert.equal(delJson.ok, true)
-    assert.deepEqual(delJson.colors, [])
-  } finally {
-    server.close()
-    rt.setGlobalVar(false)
-  }
 })

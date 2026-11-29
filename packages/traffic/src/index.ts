@@ -13,8 +13,6 @@ export {
   matchTag,
 } from './condition.ts'
 export type { HeaderMatcher } from './condition.ts'
-export { DEFAULT_ENDPOINT, installHttpHooks, summarizeCoverageMap } from './hook.ts'
-export type { FileSummary, HttpHookOptions } from './hook.ts'
 export type * from './types.ts'
 
 /**

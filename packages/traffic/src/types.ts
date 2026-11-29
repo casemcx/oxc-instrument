@@ -120,7 +120,7 @@ export type DeclarativeRule = {
   any?: DeclarativeRule[]
 }
 
-/** 声明式运行时配置（用于配置文件 / `configure()` / `oxc-instrument-traffic/auto`） */
+/** 声明式运行时配置（用于配置文件 / `configure()`） */
 export type TrafficConfig = {
   /** 挂载到 `globalThis` 上的覆盖率全局变量名（默认 `'__traffic_coverage__'`，传 `false` 禁用） */
   globalVar?: string | false
@@ -130,8 +130,6 @@ export type TrafficConfig = {
   unmatched?: UnmatchedPolicy
   /** 声明式染色规则列表 */
   rules?: DeclarativeRule[]
-  /** 自动 Hook 模式下暴露的覆盖率查询路径（默认 `'/__traffic_coverage__'`，传 `false` 禁用） */
-  endpoint?: string | false
 }
 
 /**

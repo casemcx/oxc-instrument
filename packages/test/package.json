@@ -3,7 +3,7 @@
     "dev": "bun run --hot src/index.ts",
     "build": "bun build src/index.ts --outdir dist",
     "cov:build": "oxc-instrument",
-    "cov:start": "bun --preload oxc-instrument-traffic/auto dist-cov/index.js",
+    "cov:start": "bun dist-cov/index.js",
     "clean": "rimraf **/node_modules && rimraf node_modules",
     "lint": "biome check --write",
     "commit": "git status && git add -A && git-cz && git push",

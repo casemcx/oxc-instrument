@@ -74,9 +74,16 @@ function targetName(target: ts.ScriptTarget | undefined, warnings: string[]): st
 }
 
 /** 将 tsconfig `compilerOptions` 转换为 Rust 侧 `CompileOptions` */
-export function toCompileOptions(options: ts.CompilerOptions, warnings: string[] = []): CompileOptions {
+export function toCompileOptions(
+  options: ts.CompilerOptions,
+  warnings: string[] = [],
+): CompileOptions {
   const { module } = options
-  if (module === ts.ModuleKind.CommonJS || module === ts.ModuleKind.AMD || module === ts.ModuleKind.UMD) {
+  if (
+    module === ts.ModuleKind.CommonJS ||
+    module === ts.ModuleKind.AMD ||
+    module === ts.ModuleKind.UMD
+  ) {
     warnings.push(`仅支持 ESM 输出，忽略 module: ${ts.ModuleKind[module]}`)
   }
   const target = targetName(options.target, warnings)
@@ -226,7 +233,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   const compilerOptions = parsed?.options ?? {}
   const compileOptions = toCompileOptions(compilerOptions, warnings)
 
-  const outDir = config.outDir ? resolve(config.outDir) : (compilerOptions.outDir ?? resolve(DEFAULT_OUT_DIR))
+  const outDir = config.outDir
+    ? resolve(config.outDir)
+    : (compilerOptions.outDir ?? resolve(DEFAULT_OUT_DIR))
   const sourceMap =
     config.sourceMap ??
     (compilerOptions.inlineSourceMap ? 'inline' : (compilerOptions.sourceMap ?? true))
@@ -234,7 +243,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   // 2. 收集输入文件：配置里的 include 优先，否则使用 tsconfig 解析结果；过滤掉 outDir 与 node_modules
   const exclude = config.exclude ?? ['node_modules']
   const candidates = config.include
-    ? ts.sys.readDirectory(configDir, undefined, exclude, config.include).map((f) => path.resolve(f))
+    ? ts.sys
+        .readDirectory(configDir, undefined, exclude, config.include)
+        .map((f) => path.resolve(f))
     : (parsed?.fileNames ?? []).map((f) => path.resolve(f))
   const files = [...new Set(candidates)].filter(
     (f) => !f.startsWith(outDir + path.sep) && !f.split(path.sep).includes('node_modules'),
@@ -246,7 +257,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   }
 
   // 将输入文件拆分为可编译 ESM 脚本与非脚本静态资源，并忽略 `.d.ts` / `.cjs` / `.cts`
-  const scripts = files.filter((f) => SCRIPT_EXTS.includes(path.extname(f)) && !DECLARATION_RE.test(f))
+  const scripts = files.filter(
+    (f) => SCRIPT_EXTS.includes(path.extname(f)) && !DECLARATION_RE.test(f),
+  )
   const assets = files.filter(
     (f) => !SCRIPT_EXTS.includes(path.extname(f)) && !DECLARATION_RE.test(f) && !CJS_RE.test(f),
   )
@@ -271,7 +284,9 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   const runtimeFor = (outFile: string) => {
     if (!runtimeFile) return runtime
     if (scripts.includes(runtimeFile)) return relativeSpecifier(outFile, outOf(runtimeFile))
-    return isAbsoluteRuntime ? pathToFileURL(runtimeFile).href : relativeSpecifier(outFile, runtimeFile)
+    return isAbsoluteRuntime
+      ? pathToFileURL(runtimeFile).href
+      : relativeSpecifier(outFile, runtimeFile)
   }
 
   const shouldInstrumentByPath = (file: string) => {
@@ -315,7 +330,12 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
         }
 
         if (hooks.beforeCompile) {
-          const modified = await hooks.beforeCompile({ file, outFile, code: source, willInstrument })
+          const modified = await hooks.beforeCompile({
+            file,
+            outFile,
+            code: source,
+            willInstrument,
+          })
           if (typeof modified === 'string') source = modified
         }
 

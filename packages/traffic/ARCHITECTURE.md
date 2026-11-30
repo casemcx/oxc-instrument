@@ -31,8 +31,8 @@ Node.js / Bun 是单线程并发的，同一时刻多个请求会交替执行：
 
 1. 构建期 `oxc-instrument` 会在每个插桩文件顶部注入：
    ```js
-   import { register as __oxc_cov_register } from "oxc-instrument-traffic";
-   const cov_a1b2c3 = __oxc_cov_register(meta);
+   import { register as __oxc_cov_register } from 'oxc-instrument-traffic'
+   const cov_a1b2c3 = __oxc_cov_register(meta)
    ```
    并在语句/函数/分支处插入 `cov_a1b2c3.s(id)`、`cov_a1b2c3.f(id)`、`cov_a1b2c3.b(id, branch)`。
 2. 模块加载时，`register(meta)` 被调用：`oxc-instrument-traffic` 记下该文件的行号元信息，并返回一个 `{ s, f, b }` 计数器对象赋给 `cov_a1b2c3`。
@@ -147,16 +147,17 @@ flowchart TB
 
 ```ts
 export type TrafficContext = {
-  color?: string                                          // 显式颜色兜底
+  color?: string // 显式颜色兜底
   headers?: Record<string, string | string[] | undefined> // HTTP/RPC 请求头
-  query?: Record<string, string | string[] | undefined>   // URL 查询参数
-  path?: string                                           // 请求路径
-  tags?: Record<string, unknown>                          // 业务自定义染色标签
-  [key: string]: unknown                                  // 任意扩展字段
+  query?: Record<string, string | string[] | undefined> // URL 查询参数
+  path?: string // 请求路径
+  tags?: Record<string, unknown> // 业务自定义染色标签
+  [key: string]: unknown // 任意扩展字段
 }
 ```
 
 三种绑定方式：
+
 - **`runWithContext(context, fn)`**：在 `als.run(context, fn)` 内执行，自动透传到所有子 Promise / `async/await` / 定时器，退出后自动恢复（推荐，适合 Hono / Express / Koa / RPC 中间件）。
 - **`enterContext(context)`**：调用 `als.enterWith(context)` 绑定当前异步执行流（适合无法包裹 `next()` 回调的场景）。
 - **`runWithColor(color, fn)`**：继承当前上下文中的 `headers`/`tags` 等字段，仅覆写 `color`。
@@ -182,16 +183,17 @@ export type TrafficContext = {
 
 #### 内置匹配器与声明式规则编译
 
-| 能力 | 编程式 API | 声明式 JSON (`DeclarativeRule`) | 说明 |
-| --- | --- | --- | --- |
-| 请求头 | `matchHeader(name, matcher?, color?)` | `{ header, match?, map?, color?, priority? }` | Header 名**大小写不敏感**，数组取首值 |
-| 查询参数 | `matchQuery(name, matcher?, color?)` | `{ query, match?, map?, color?, priority? }` | 精确区分参数名大小写 |
-| 路径匹配 | `matchPath(prefixOrRegExp, color?)` | `{ path, color?, priority? }` | 支持前缀字符串或 `/pattern/flags` 正则 |
-| 标签匹配 | `matchTag(key, expected?, color?)` | `{ tag, match?, color?, priority? }` | 匹配 `context.tags[key]` |
-| 任意字段 | `matchField(selector, expected, color)` | — | 适合自定义 `TContext` 结构 |
-| 组合逻辑 | `allOf(color, ...)` / `anyOf(color, ...)` | `{ all: [...], color }` / `{ any: [...], color }` | 支持任意层级递归嵌套 |
+| 能力     | 编程式 API                                | 声明式 JSON (`DeclarativeRule`)                   | 说明                                   |
+| -------- | ----------------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| 请求头   | `matchHeader(name, matcher?, color?)`     | `{ header, match?, map?, color?, priority? }`     | Header 名**大小写不敏感**，数组取首值  |
+| 查询参数 | `matchQuery(name, matcher?, color?)`      | `{ query, match?, map?, color?, priority? }`      | 精确区分参数名大小写                   |
+| 路径匹配 | `matchPath(prefixOrRegExp, color?)`       | `{ path, color?, priority? }`                     | 支持前缀字符串或 `/pattern/flags` 正则 |
+| 标签匹配 | `matchTag(key, expected?, color?)`        | `{ tag, match?, color?, priority? }`              | 匹配 `context.tags[key]`               |
+| 任意字段 | `matchField(selector, expected, color)`   | —                                                 | 适合自定义 `TContext` 结构             |
+| 组合逻辑 | `allOf(color, ...)` / `anyOf(color, ...)` | `{ all: [...], color }` / `{ any: [...], color }` | 支持任意层级递归嵌套                   |
 
 其中 `HeaderMatcher` 统一支持 5 种形态：
+
 - 省略：直接透传字段值作为颜色；
 - `string`：精确匹配；
 - `RegExp`（声明式支持 `"/pattern/flags"`）：正则匹配；
@@ -212,6 +214,7 @@ buckets: Record<color, CoverageMapData>   ◄═══ 实时挂载在 globalThi
 ```
 
 关键数据流细节：
+
 - **注册与热重载（`register(meta)`）**：
   - 首次注册或源码 `meta.hash` 变化时更新 `files`，并在所有**已存在**颜色分桶下重建该文件的 0 计数对象；
   - 若 `hash` 未变化则保留现有计数。
@@ -242,13 +245,13 @@ buckets: Record<color, CoverageMapData>   ◄═══ 实时挂载在 globalThi
 
 ## 5. 核心 API 速查
 
-| 分类 | API | 说明 |
-| --- | --- | --- |
-| 实例管理 | `defaultRuntime` / `createTrafficRuntime(options)` | 全局默认实例 / 创建独立隔离实例 |
-| 插桩协议 | `register(meta)` | 插桩文件加载时注册元信息并返回 `FileCounter` |
-| 上下文隔离 | `runWithContext` / `enterContext` / `runWithColor` / `getContext` | 基于 `AsyncLocalStorage` 绑定与读取流量上下文 |
-| 规则配置 | `configure` / `addCondition` / `setConditions` / `clearConditions` / `setColorResolver` / `setUnmatchedPolicy` | 管理声明式与编程式染色规则及未命中策略 |
-| 匹配器 | `matchHeader` / `matchQuery` / `matchPath` / `matchTag` / `matchField` / `allOf` / `anyOf` / `compileDeclarativeRule` | 构建与组合染色条件 |
-| 运行期事件 | `onHit` / `onRegister` | 订阅单次计数命中与文件注册事件（返回取消订阅函数） |
-| 数据读取与重置 | `getColors` / `getCoverage` / `getAllCoverage` / `getRegisteredFiles` / `resetCoverage` | 查询按色分桶覆盖率与清空计数 |
-| 全局挂载 | `setGlobalVar` / `getGlobalVar` | 动态设置或关闭 `globalThis[globalVar]` 实时挂载 |
+| 分类           | API                                                                                                                   | 说明                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 实例管理       | `defaultRuntime` / `createTrafficRuntime(options)`                                                                    | 全局默认实例 / 创建独立隔离实例                    |
+| 插桩协议       | `register(meta)`                                                                                                      | 插桩文件加载时注册元信息并返回 `FileCounter`       |
+| 上下文隔离     | `runWithContext` / `enterContext` / `runWithColor` / `getContext`                                                     | 基于 `AsyncLocalStorage` 绑定与读取流量上下文      |
+| 规则配置       | `configure` / `addCondition` / `setConditions` / `clearConditions` / `setColorResolver` / `setUnmatchedPolicy`        | 管理声明式与编程式染色规则及未命中策略             |
+| 匹配器         | `matchHeader` / `matchQuery` / `matchPath` / `matchTag` / `matchField` / `allOf` / `anyOf` / `compileDeclarativeRule` | 构建与组合染色条件                                 |
+| 运行期事件     | `onHit` / `onRegister`                                                                                                | 订阅单次计数命中与文件注册事件（返回取消订阅函数） |
+| 数据读取与重置 | `getColors` / `getCoverage` / `getAllCoverage` / `getRegisteredFiles` / `resetCoverage`                               | 查询按色分桶覆盖率与清空计数                       |
+| 全局挂载       | `setGlobalVar` / `getGlobalVar`                                                                                       | 动态设置或关闭 `globalThis[globalVar]` 实时挂载    |

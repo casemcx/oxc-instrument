@@ -8,9 +8,7 @@ export type FunctionMapping = { name: string; decl: Range; loc: Range; line: num
 export type BranchMapping = { type: string; loc: Range; locations: Range[]; line: number }
 /** goc 风格基本块绑定的底层计数器引用 */
 export type BlockCounterRef =
-  | { kind: 's'; id: number }
-  | { kind: 'f'; id: number }
-  | { kind: 'b'; id: number; branch: number }
+  { kind: 's'; id: number } | { kind: 'f'; id: number } | { kind: 'b'; id: number; branch: number }
 /** goc 风格基本块位置元信息 */
 export type BlockMapping = { loc: Range; stmts: number; counter: BlockCounterRef }
 

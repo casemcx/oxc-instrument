@@ -21,26 +21,27 @@ export function calc(x: number) {
 
 ```js
 // 1. 顶部自动注入：把本文件的行列号元信息注册到运行时，换回一个轻量计数器
-import { register as __oxc_cov_register } from "oxc-instrument-traffic";
-const cov_a1b2c3 = __oxc_cov_register(JSON.parse('{"path":".../calc.ts","statementMap":...}'));
+import { register as __oxc_cov_register } from 'oxc-instrument-traffic'
+const cov_a1b2c3 = __oxc_cov_register(JSON.parse('{"path":".../calc.ts","statementMap":...}'))
 
 // 2. 在函数入口、语句前、分支处插入计数调用
 export function calc(x) {
-  cov_a1b2c3.f(0);      // 函数 0 被调用
-  cov_a1b2c3.s(0);      // 语句 0 执行
+  cov_a1b2c3.f(0) // 函数 0 被调用
+  cov_a1b2c3.s(0) // 语句 0 执行
   if (x > 0) {
-    cov_a1b2c3.b(0, 0); // 分支 0 走了 true
-    cov_a1b2c3.s(1);    // 语句 1 执行
-    return x * 2;
+    cov_a1b2c3.b(0, 0) // 分支 0 走了 true
+    cov_a1b2c3.s(1) // 语句 1 执行
+    return x * 2
   } else {
-    cov_a1b2c3.b(0, 1); // 分支 0 走了 false
+    cov_a1b2c3.b(0, 1) // 分支 0 走了 false
   }
-  cov_a1b2c3.s(2);      // 语句 2 执行
-  return 0;
+  cov_a1b2c3.s(2) // 语句 2 执行
+  return 0
 }
 ```
 
 关键点在于：**插桩产物完全不知道什么是 HTTP、颜色或 `AsyncLocalStorage`**。它只负责两件事：
+
 1. **模块加载时**：执行 `__oxc_cov_register(meta)`，把「这个文件有哪些语句/函数/分支/基本块、分别在原 TS 文件的第几行」告诉运行时；
 2. **代码执行时**：每跑到一个点就喊一声 `cov.s(id)` / `cov.f(id)` / `cov.b(id, branch)`，剩下的「当前属于哪个请求、染成什么颜色、记到哪个桶里」全交给运行期处理。
 
@@ -149,11 +150,11 @@ flowchart TB
 
 插桩器根据 `InstrumentOptions` 在文件头和计数点生成不同形态的代码：
 
-| 模式 | 配置方式 | 文件头初始化代码 | 计数点代码 | 典型用途 |
-| --- | --- | --- | --- | --- |
-| **运行时模块模式** | `runtime: 'oxc-instrument-traffic'`（可选 `registerImport`） | `import { register as __oxc_cov_register } from "...";`<br>`const cov_xxx = __oxc_cov_register(JSON.parse(...));` | `cov_xxx.s(0)`<br>`cov_xxx.f(0)`<br>`cov_xxx.b(0, 1)` | 流量染色、自定义运行期采集（推荐） |
-| **全局回调模式** | `globalRegister: '__my_reg__'`（可配合 `attachGlobalRegister`） | `const cov_xxx = globalThis["__my_reg__"](JSON.parse(...));` | `cov_xxx.s(0)`<br>`cov_xxx.f(0)`<br>`cov_xxx.b(0, 1)` | VM 沙箱、无 import 注入的纯回调采集 |
-| **Istanbul 内联模式** | 默认（不传 `runtime` / `globalRegister`） | 初始化并复用 `globalThis.__coverage__[path]`（按 `hash` 失效） | `cov_xxx.s[0]++`<br>`cov_xxx.f[0]++`<br>`cov_xxx.b[0][1]++` | 直接兼容标准 Istanbul / NYC 生态 |
+| 模式                  | 配置方式                                                        | 文件头初始化代码                                                                                                  | 计数点代码                                                  | 典型用途                            |
+| --------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
+| **运行时模块模式**    | `runtime: 'oxc-instrument-traffic'`（可选 `registerImport`）    | `import { register as __oxc_cov_register } from "...";`<br>`const cov_xxx = __oxc_cov_register(JSON.parse(...));` | `cov_xxx.s(0)`<br>`cov_xxx.f(0)`<br>`cov_xxx.b(0, 1)`       | 流量染色、自定义运行期采集（推荐）  |
+| **全局回调模式**      | `globalRegister: '__my_reg__'`（可配合 `attachGlobalRegister`） | `const cov_xxx = globalThis["__my_reg__"](JSON.parse(...));`                                                      | `cov_xxx.s(0)`<br>`cov_xxx.f(0)`<br>`cov_xxx.b(0, 1)`       | VM 沙箱、无 import 注入的纯回调采集 |
+| **Istanbul 内联模式** | 默认（不传 `runtime` / `globalRegister`）                       | 初始化并复用 `globalThis.__coverage__[path]`（按 `hash` 失效）                                                    | `cov_xxx.s[0]++`<br>`cov_xxx.f[0]++`<br>`cov_xxx.b[0][1]++` | 直接兼容标准 Istanbul / NYC 生态    |
 
 > 注：所有模式均使用 `JSON.parse("...")` 装载大型元信息对象，减少 JS 引擎解析巨型对象字面量的启动开销。
 
@@ -195,10 +196,10 @@ export type FileCounter = {
 
 ## 5. 关键入口速查
 
-| 入口 | 文件 | 职责 |
-| --- | --- | --- |
-| `build(options)` | `lib/build.ts` | 项目级离线构建、插桩、Import 改写、Sourcemap 输出与资源复制 |
-| `compile(code, filename, options)` | `lib/binding.ts` | 单文件编译（可选同时插桩）与编译前后回调 |
-| `instrument(code, filename, options)` | `lib/binding.ts` | 单文件纯插桩（不做语法转换）与插桩前后回调 |
-| `createCallbackRegister` / `attachGlobalRegister` | `lib/binding.ts` | 快速构建纯回调模式 `register(meta)` 并挂载至 `globalThis` |
-| `defineConfig(config)` | `lib/config.ts` | 配置文件类型辅助 |
+| 入口                                              | 文件             | 职责                                                        |
+| ------------------------------------------------- | ---------------- | ----------------------------------------------------------- |
+| `build(options)`                                  | `lib/build.ts`   | 项目级离线构建、插桩、Import 改写、Sourcemap 输出与资源复制 |
+| `compile(code, filename, options)`                | `lib/binding.ts` | 单文件编译（可选同时插桩）与编译前后回调                    |
+| `instrument(code, filename, options)`             | `lib/binding.ts` | 单文件纯插桩（不做语法转换）与插桩前后回调                  |
+| `createCallbackRegister` / `attachGlobalRegister` | `lib/binding.ts` | 快速构建纯回调模式 `register(meta)` 并挂载至 `globalThis`   |
+| `defineConfig(config)`                            | `lib/config.ts`  | 配置文件类型辅助                                            |

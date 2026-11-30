@@ -120,7 +120,10 @@ test('运行时模块模式：支持默认与自定义 registerImport', () => {
     runtime: './my-rt.js',
     registerImport: 'createCounter',
   })
-  assert.match(custom.code, /^import \{ createCounter as __oxc_cov_register \} from "\.\/my-rt\.js";/)
+  assert.match(
+    custom.code,
+    /^import \{ createCounter as __oxc_cov_register \} from "\.\/my-rt\.js";/,
+  )
 
   assert.throws(
     () =>
@@ -166,10 +169,7 @@ sign(5) + ':' + sign(-1)
   assert.equal(result, 'pos:neg')
   assert.equal(registered.length, 1)
   assert.equal(registered[0]!.path, '/src/cb.js')
-  assert.equal(
-    hits.filter((h) => h.kind === 'f').length,
-    2,
-  )
+  assert.equal(hits.filter((h) => h.kind === 'f').length, 2)
   assert.deepEqual(branchHits, [
     [0, 0],
     [0, 1],

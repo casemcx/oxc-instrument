@@ -194,7 +194,9 @@ export function compile(code: string, filename: string, options?: CompileOptions
 }
 
 /** 基于回调函数创建标准的 `register(meta) => FileCounter` 实现 */
-export function createCallbackRegister(handlers: CallbackCounterHandlers): CoverageRuntime['register'] {
+export function createCallbackRegister(
+  handlers: CallbackCounterHandlers,
+): CoverageRuntime['register'] {
   return (meta: FileMeta): FileCounter => {
     handlers.onRegister?.(meta)
     return {

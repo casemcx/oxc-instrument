@@ -162,7 +162,10 @@ async function importTsConfig(configPath: string): Promise<UserConfig> {
     return mod.default ?? {}
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code
-    if (code !== 'ERR_UNKNOWN_FILE_EXTENSION' && code !== 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING') {
+    if (
+      code !== 'ERR_UNKNOWN_FILE_EXTENSION' &&
+      code !== 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING'
+    ) {
       throw err
     }
   }

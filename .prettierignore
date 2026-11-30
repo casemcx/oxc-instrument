@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-cov/
+target/
+pnpm-lock.yaml
+bun.lock
+*.wasm
+# packages/test 使用 biome 格式化
+packages/test/

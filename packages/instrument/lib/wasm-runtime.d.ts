@@ -1,6 +1,10 @@
 declare module '@napi-rs/wasm-runtime' {
   export class WASI {
-    constructor(options?: { version?: 'preview1' | 'unstable'; args?: string[]; env?: Record<string, string> })
+    constructor(options?: {
+      version?: 'preview1' | 'unstable'
+      args?: string[]
+      env?: Record<string, string>
+    })
   }
   export function createContext(): unknown
   export function getDefaultContext(): unknown

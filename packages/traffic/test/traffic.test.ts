@@ -54,12 +54,14 @@ test('染色条件：matchHeader / matchTag / matchField / allOf / anyOf 与优�
     priority: 5,
   })
   rt.addCondition({
-    ...allOf('vip-beta', matchTag('vip', true), matchField((c) => c.region, 'cn', 'cn')),
+    ...allOf(
+      'vip-beta',
+      matchTag('vip', true),
+      matchField((c) => c.region, 'cn', 'cn'),
+    ),
     priority: 20,
   })
-  rt.addCondition(
-    anyOf('qa-any', matchHeader('x-qa', /^true$/i), matchTag('qa', true)),
-  )
+  rt.addCondition(anyOf('qa-any', matchHeader('x-qa', /^true$/i), matchTag('qa', true)))
 
   // 大小写不敏感的请求头透传
   assert.equal(rt.resolveColor({ headers: { 'X-Dye-Color': 'red' } }), 'red')
@@ -187,10 +189,7 @@ test('声明式规则 configure() + 全局变量实时存储 globalThis[globalVa
       { header: 'x-env', map: { canary: 'canary-lane' }, priority: 5 },
       { query: 'lane', match: '/^qa_/', color: 'qa', priority: 8 },
       {
-        all: [
-          { path: '/home' },
-          { header: 'x-vip', match: '1' },
-        ],
+        all: [{ path: '/home' }, { header: 'x-vip', match: '1' }],
         color: 'vip-home',
         priority: 20,
       },
@@ -277,4 +276,13 @@ test('TrafficRuntime 实例方法可解构后脱离实例调用', () => {
   resetCoverage()
   assert.deepEqual(getColors(), [])
   assert.ok(createTrafficRuntime() instanceof TrafficRuntime)
+})
+
+test('defaultRuntime 使用构建期 traffic.config.ts 作为初始配置', async () => {
+  const { defaultRuntime, defaultTrafficConfig } = await import('../src/index.ts')
+  assert.equal(defaultRuntime.getGlobalVar(), defaultTrafficConfig.globalVar)
+  assert.equal(
+    defaultRuntime.resolveColor({}),
+    defaultTrafficConfig.unmatched === 'ignore' ? undefined : defaultTrafficConfig.defaultColor,
+  )
 })

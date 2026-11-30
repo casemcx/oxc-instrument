@@ -91,6 +91,40 @@ export function matchQuery<TContext extends TrafficContext = TrafficContext>(
   }
 }
 
+/**
+ * 基于 Cookie 的染色条件（浏览器端运行时会自动解析 `document.cookie`）：
+ * - `matchCookie('x-dye-color')`：直接使用 cookie 值作为颜色
+ * - `matchCookie('env', { gray: 'gray-a' })`：按映射表染色
+ */
+export function matchCookie<TContext extends TrafficContext = TrafficContext>(
+  cookieName: string,
+  matcher?: HeaderMatcher,
+  color?: string,
+): ColorRule<TContext> {
+  return {
+    name: `cookie:${cookieName}`,
+    color,
+    test(ctx) {
+      return matchValue(getRecordValue(ctx.cookies, cookieName, false), matcher, color)
+    },
+  }
+}
+
+/** 基于本地存储（浏览器端为 `localStorage`）的染色条件，用法同 `matchCookie` */
+export function matchStorage<TContext extends TrafficContext = TrafficContext>(
+  key: string,
+  matcher?: HeaderMatcher,
+  color?: string,
+): ColorRule<TContext> {
+  return {
+    name: `storage:${key}`,
+    color,
+    test(ctx) {
+      return matchValue(getRecordValue(ctx.storage, key, false), matcher, color)
+    },
+  }
+}
+
 /** 基于请求路径（前缀或正则）的染色条件 */
 export function matchPath<TContext extends TrafficContext = TrafficContext>(
   pattern: string | RegExp,

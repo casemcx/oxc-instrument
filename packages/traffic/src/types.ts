@@ -8,9 +8,7 @@ export type FunctionMapping = { name: string; decl: Range; loc: Range; line: num
 export type BranchMapping = { type: string; loc: Range; locations: Range[]; line: number }
 /** goc 风格基本块绑定的底层计数器引用 */
 export type BlockCounterRef =
-  | { kind: 's'; id: number }
-  | { kind: 'f'; id: number }
-  | { kind: 'b'; id: number; branch: number }
+  { kind: 's'; id: number } | { kind: 'f'; id: number } | { kind: 'b'; id: number; branch: number }
 /** goc 风格基本块位置元信息 */
 export type BlockMapping = { loc: Range; stmts: number; counter: BlockCounterRef }
 /** 覆盖率节点类型：语句 / 函数 / 分支 */
@@ -60,6 +58,10 @@ export type TrafficContext = {
   headers?: Record<string, string | string[] | undefined>
   /** 请求查询参数 */
   query?: Record<string, string | string[] | undefined>
+  /** Cookie 键值（浏览器端由运行时从 `document.cookie` 解析；Node 端可自行填充） */
+  cookies?: Record<string, string | undefined>
+  /** 本地存储键值快照（浏览器端为 `localStorage`） */
+  storage?: Record<string, string | undefined>
   /** 请求路径（pathname） */
   path?: string
   /** 自定义染色标签 */
@@ -90,8 +92,7 @@ export type ColorRule<TContext = TrafficContext> = {
 }
 
 export type ColorCondition<TContext = TrafficContext> =
-  | ColorRule<TContext>
-  | ColorPredicate<TContext>
+  ColorRule<TContext> | ColorPredicate<TContext>
 
 /**
  * 声明式染色规则（可直接写在 JSON 配置文件或环境变量中，无需手写代码）：
@@ -99,6 +100,7 @@ export type ColorCondition<TContext = TrafficContext> =
  * - `{ header: 'x-env', map: { canary: 'canary', gray: 'gray' } }`：按映射表染色
  * - `{ header: 'x-user', match: '/^qa_/', color: 'qa' }`：正则匹配
  * - `{ query: 'lane' }`：按 query 参数染色
+ * - `{ cookie: 'x-dye-color' }` / `{ storage: 'x-dye-color' }`：按 Cookie / localStorage 染色
  * - `{ path: '/home', color: 'home' }`：按路径前缀或正则染色
  * - `{ all: [...], color: 'vip' }` / `{ any: [...], color: 'qa' }`：组合规则
  */
@@ -108,6 +110,8 @@ export type DeclarativeRule = {
   color?: string
   header?: string
   query?: string
+  cookie?: string
+  storage?: string
   tag?: string
   path?: string
   /** 精确值、白名单数组或 `/pattern/flags` 格式正则字符串 */
@@ -171,3 +175,15 @@ export type TrafficRuntimeOptions<TContext = TrafficContext> = {
   /** 文件注册回调 */
   onRegister?: RegisterListener
 }
+
+/** 浏览器端运行时配置 */
+export type BrowserTrafficRuntimeOptions<TContext = TrafficContext> =
+  TrafficRuntimeOptions<TContext> & {
+    /**
+     * 页面上下文（cookie / query / localStorage）与颜色判定结果的缓存时长（毫秒），默认 1000；
+     * 计数热路径不会每次都读取 `document.cookie`。传 0 表示每次计数都重新读取。
+     */
+    contextTtl?: number
+    /** 自定义页面上下文来源（默认从 `document` / `location` / `localStorage` 读取） */
+    contextProvider?: () => TContext
+  }

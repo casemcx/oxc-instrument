@@ -2,12 +2,13 @@
 
 基于 **Oxc + napi-rs 纯 WASM** 的 Node.js（ESM，`Node >= 16`）代码编译插桩与流量染色方案。
 
-项目拆分为两个职责解耦的包：
+项目拆分为三个职责解耦的包：
 
-| 包名 | 目录 | 依赖位置 | 核心职责 |
-|---|---|---|---|
-| `oxc-instrument` | `packages/instrument` | `devDependencies`（仅构建期） | Rust + Oxc 编译为单线程 `wasm32-wasip1` 纯 WASM；负责 JS/TS 离线编译、Istanbul 兼容插桩、sourcemap 合并、构建期/插桩期回调 |
-| `oxc-instrument-traffic` | `packages/traffic` | `dependencies`（仅运行期） | 零外部依赖的纯轻量 ESM 运行时；负责染色条件引擎、`AsyncLocalStorage` 异步上下文透传、按染色维度分桶计数、运行期命中回调与覆盖率导出 |
+| 包名                     | 目录                  | 依赖位置                      | 核心职责                                                                                                                            |
+| ------------------------ | --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `oxc-instrument`         | `packages/instrument` | `devDependencies`（仅构建期） | Rust + Oxc 编译为单线程 `wasm32-wasip1` 纯 WASM；负责 JS/TS 离线编译、Istanbul 兼容插桩、sourcemap 合并、构建期/插桩期回调          |
+| `oxc-instrument-traffic` | `packages/traffic`    | `dependencies`（仅运行期）    | 零外部依赖的纯轻量 ESM 运行时；负责染色条件引擎、`AsyncLocalStorage` 异步上下文透传、按染色维度分桶计数、运行期命中回调与覆盖率导出 |
+| `oxc-instrument-vue`     | `packages/vue`        | `devDependencies`（仅构建期） | Vite 插件：在 `@vitejs/plugin-vue` 之后插桩 `.vue`（script + template）与 JS/TS，并按 sourcemap 将计数点映射回 `.vue` 源码；运行期配合 `oxc-instrument-traffic/browser` |
 
 ---
 
@@ -122,20 +123,22 @@ setConditions([
   matchHeader('x-env', { canary: 'canary', gray: 'gray' }),
 ])
 
-http.createServer((req, res) => {
-  // 暴露覆盖率查询接口
-  if (req.url?.startsWith('/__coverage__')) {
-    const color = new URL(req.url, 'http://localhost').searchParams.get('color') ?? 'canary'
-    res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify(getCoverage(color)))
-    return
-  }
+http
+  .createServer((req, res) => {
+    // 暴露覆盖率查询接口
+    if (req.url?.startsWith('/__coverage__')) {
+      const color = new URL(req.url, 'http://localhost').searchParams.get('color') ?? 'canary'
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(getCoverage(color)))
+      return
+    }
 
-  // 在请求边界写入上下文，后续整条 async/await 调用链自动透传
-  runWithContext({ headers: req.headers }, async () => {
-    await handleRequest(req, res)
+    // 在请求边界写入上下文，后续整条 async/await 调用链自动透传
+    runWithContext({ headers: req.headers }, async () => {
+      await handleRequest(req, res)
+    })
   })
-}).listen(3000)
+  .listen(3000)
 ```
 
 ---
@@ -155,11 +158,11 @@ http.createServer((req, res) => {
 
 通过 `InstrumentOptions`（或配置文件中的 `runtime` / `globalRegister`）选择计数模式：
 
-| 模式 | 配置方式 | 生成代码形式 | 适用场景 |
-|---|---|---|---|
-| **Istanbul 内联模式**（默认） | 不传 `runtime` 和 `globalRegister` | `cov_xxx.s[0]++`，写入 `globalThis.__coverage__` | 单测覆盖率、无染色需求的传统 Istanbul 工具链 |
-| **运行时模块模式** | `runtime: 'oxc-instrument-traffic'`（可选 `registerImport`） | `import { register as __oxc_cov_register } from "..."`<br>`cov_xxx.s(0)` | **推荐用于 Node.js 流量染色**与自定义运行时模块 |
-| **全局回调模式** | `globalRegister: '__myCov'` | `const cov_xxx = globalThis["__myCov"](meta)`<br>`cov_xxx.s(0)` | VM 沙箱执行、动态脚本、不想注入 `import` 语句的纯回调场景 |
+| 模式                          | 配置方式                                                     | 生成代码形式                                                             | 适用场景                                                  |
+| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| **Istanbul 内联模式**（默认） | 不传 `runtime` 和 `globalRegister`                           | `cov_xxx.s[0]++`，写入 `globalThis.__coverage__`                         | 单测覆盖率、无染色需求的传统 Istanbul 工具链              |
+| **运行时模块模式**            | `runtime: 'oxc-instrument-traffic'`（可选 `registerImport`） | `import { register as __oxc_cov_register } from "..."`<br>`cov_xxx.s(0)` | **推荐用于 Node.js 流量染色**与自定义运行时模块           |
+| **全局回调模式**              | `globalRegister: '__myCov'`                                  | `const cov_xxx = globalThis["__myCov"](meta)`<br>`cov_xxx.s(0)`          | VM 沙箱执行、动态脚本、不想注入 `import` 语句的纯回调场景 |
 
 > 注意：`runtime` 与 `globalRegister` 互斥，同时传入会抛出错误。
 
@@ -280,19 +283,19 @@ const result = await build({
 
 支持自动查找 `oxc-instrument.config.{ts,mts,js,mjs,json}`（在 Node 16~22 未启用原生 TS 剥离的环境里，`.ts` 配置会自动通过内置 Oxc WASM 编译后加载）。
 
-| 配置项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `tsconfig` | `string` | `'tsconfig.json'` | 读取 `compilerOptions` 及默认文件列表 |
-| `include` / `exclude` | `string[]` | 跟随 tsconfig | 参与编译的文件范围 |
-| `rootDir` / `outDir` | `string` | 公共目录 / `'dist-cov'` | 源码根目录与输出目录 |
-| `sourceMap` | `boolean \| 'inline'` | 跟随 tsconfig 或 `true` | 是否输出 `.map` 或内联 sourcemap |
-| `resolveImports` | `boolean` | `true` | 自动把 `paths` 别名、无扩展名、目录 `index` 改写为带扩展名的相对路径，确保产物可直接被 Node ESM 运行 |
-| `copyAssets` | `boolean` | `true` | 复制 `.json` 等非脚本资源文件 |
-| `instrument` | `InstrumentConfig \| false` | `{}` | 插桩范围（`include`/`exclude`/`filter`）与维度开关（`statements`/`functions`/`branches`）；设为 `false` 仅编译不插桩 |
-| `runtime` | `string` | `'istanbul'` | `'istanbul'`、包名（如 `'oxc-instrument-traffic'`）或相对/绝对路径 |
-| `registerImport` | `string` | `'register'` | 自定义 `runtime` 模块导出的注册函数名 |
-| `globalRegister` | `string` | `undefined` | 全局注册函数名（与 `runtime` 互斥） |
-| `hooks` | `BuildHooks` | `undefined` | 构建期生命周期回调 |
+| 配置项                | 类型                        | 默认值                  | 说明                                                                                                                 |
+| --------------------- | --------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `tsconfig`            | `string`                    | `'tsconfig.json'`       | 读取 `compilerOptions` 及默认文件列表                                                                                |
+| `include` / `exclude` | `string[]`                  | 跟随 tsconfig           | 参与编译的文件范围                                                                                                   |
+| `rootDir` / `outDir`  | `string`                    | 公共目录 / `'dist-cov'` | 源码根目录与输出目录                                                                                                 |
+| `sourceMap`           | `boolean \| 'inline'`       | 跟随 tsconfig 或 `true` | 是否输出 `.map` 或内联 sourcemap                                                                                     |
+| `resolveImports`      | `boolean`                   | `true`                  | 自动把 `paths` 别名、无扩展名、目录 `index` 改写为带扩展名的相对路径，确保产物可直接被 Node ESM 运行                 |
+| `copyAssets`          | `boolean`                   | `true`                  | 复制 `.json` 等非脚本资源文件                                                                                        |
+| `instrument`          | `InstrumentConfig \| false` | `{}`                    | 插桩范围（`include`/`exclude`/`filter`）与维度开关（`statements`/`functions`/`branches`）；设为 `false` 仅编译不插桩 |
+| `runtime`             | `string`                    | `'istanbul'`            | `'istanbul'`、包名（如 `'oxc-instrument-traffic'`）或相对/绝对路径                                                   |
+| `registerImport`      | `string`                    | `'register'`            | 自定义 `runtime` 模块导出的注册函数名                                                                                |
+| `globalRegister`      | `string`                    | `undefined`             | 全局注册函数名（与 `runtime` 互斥）                                                                                  |
+| `hooks`               | `BuildHooks`                | `undefined`             | 构建期生命周期回调                                                                                                   |
 
 CLI 用法：
 
@@ -356,7 +359,11 @@ setConditions([
   anyOf('qa', matchHeader('x-qa', '1'), matchTag('qa', true)),
 
   // 5. 匹配任意自定义上下文字段
-  matchField((ctx) => ctx.userId, (id) => String(id).startsWith('test_'), 'test-user'),
+  matchField(
+    (ctx) => ctx.userId,
+    (id) => String(id).startsWith('test_'),
+    'test-user',
+  ),
 
   // 6. 自定义规则函数：返回非空字符串即命中该颜色
   (ctx) => (ctx.query?.dye ? String(ctx.query.dye) : undefined),
@@ -476,7 +483,77 @@ const isolated = createTrafficRuntime({
 
 ---
 
-## 五、常见问题与注意事项
+## 五、Vue / 浏览器端覆盖率（`oxc-instrument-vue` + `oxc-instrument-traffic/browser`）
+
+### 1. 接入
+
+```ts
+// vite.config.ts
+import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vite'
+import vueCoverage from 'oxc-instrument-vue'
+
+export default defineConfig({
+  plugins: [
+    vue(),
+    vueCoverage({
+      enabled: process.env.COVERAGE === 'true',
+      // 以下均为默认值
+      runtime: 'oxc-instrument-traffic/browser',
+      template: true,
+    }),
+  ],
+})
+```
+
+业务项目需安装 `oxc-instrument-vue`（`devDependencies`）与 `oxc-instrument-traffic`（`dependencies`），`vite dev` 与 `vite build` 均可使用（SSR 产物不插桩）。
+
+### 2. 插桩原理
+
+1. 插件以 `enforce: 'post'` 运行，拿到的是 `@vitejs/plugin-vue` 已编译好的 JS（`<script setup>` 宏、TS、template render 函数均已展开），直接复用 `oxc-instrument` 的 `instrument()` 插桩。
+2. 通过 `this.getCombinedSourcemap()` 把每个计数点的位置映射回 `.vue` 源码：
+   - 起点映射不到源文件的计数点视为编译器生成代码并丢弃（render / setup 包装函数、HMR 代码、`export default` 等）；
+   - `_cache[n] || (...)` 事件缓存、`const _hoisted_n` 静态提升按代码模式过滤；
+   - `build.sourcemap` 关闭时插件会自动让 plugin-vue 生成中间 sourcemap。
+3. 映射后的 `FileMeta` 内联回产物，运行时忽略被过滤掉的计数点，导出的数据始终是合法的 Istanbul 格式。
+
+template 中被统计的逻辑：
+
+| 模板写法 | 统计为 |
+| --- | --- |
+| `v-if` / `v-else-if` / `v-else` | `cond-expr` 分支，各分支位置对应各自元素 |
+| `{{ a ? b : c }}`、`:class="x && 'y'"` 等表达式 | `cond-expr` / `binary-expr` 分支 |
+| `v-for` | 函数（每渲染一项计一次） |
+| `@click="..."` 等事件 | 函数（每触发一次计一次） |
+
+### 3. 浏览器端染色
+
+浏览器没有 `AsyncLocalStorage`，颜色按**页面会话**判定。默认规则（`src/traffic.browser.config.ts`）依次读取 URL 参数 → Cookie → localStorage 中的 `x-dye-color`。Cookie 会随请求带到服务端，前后端可以共用同一颜色：
+
+```ts
+import { configure, matchCookie, refreshContext, setColor, setConditions } from 'oxc-instrument-traffic/browser'
+
+setConditions([matchCookie('x-env', { canary: 'canary', gray: 'gray' })])
+configure({ rules: [{ cookie: 'x-dye-color' }], unmatched: 'ignore' })
+
+document.cookie = 'x-dye-color=red; path=/'
+refreshContext() // 页面上下文默认缓存 1s（contextTtl），写入 cookie 后可立即刷新
+setColor('red') // 强制指定颜色（优先级最高），传 undefined 恢复按规则判定
+```
+
+### 4. 获取覆盖率
+
+覆盖率按颜色实时挂在 `window.__traffic_coverage__[color]`（标准 Istanbul CoverageMapData），例如 Playwright：
+
+```ts
+const coverage = await page.evaluate(() => window.__traffic_coverage__['red'])
+```
+
+也可以在页面内调用 `getCoverage(color)` / `getAllCoverage()` / `resetCoverage()`。
+
+---
+
+## 六、常见问题与注意事项
 
 1. **为什么使用 `wasm32-wasip1`（单线程）而不是 `wasm32-wasip1-threads`？**
    - 插桩与单文件编译本身是纯同步内存计算，不需要在 WASM 内部开线程。

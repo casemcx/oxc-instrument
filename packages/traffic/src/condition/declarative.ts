@@ -2,9 +2,11 @@ import type { ColorRule, DeclarativeRule, TrafficContext } from '../types.ts'
 import {
   allOf,
   anyOf,
+  matchCookie,
   matchHeader,
   matchPath,
   matchQuery,
+  matchStorage,
   matchTag,
   type HeaderMatcher,
 } from './matchers.ts'
@@ -41,6 +43,12 @@ export function compileDeclarativeRule(rule: DeclarativeRule): ColorRule<Traffic
   }
   if (rule.query) {
     return withMeta(matchQuery(rule.query, parseMatcher(rule), rule.color))
+  }
+  if (rule.cookie) {
+    return withMeta(matchCookie(rule.cookie, parseMatcher(rule), rule.color))
+  }
+  if (rule.storage) {
+    return withMeta(matchStorage(rule.storage, parseMatcher(rule), rule.color))
   }
   if (rule.tag) {
     return withMeta(matchTag(rule.tag, rule.match, rule.color))

@@ -64,11 +64,22 @@ Node.js / Bun 是单线程并发的，同一时刻多个请求会交替执行：
 
 ```
 packages/traffic/src/
-├── index.ts      # 默认单例 defaultRuntime 及便捷方法导出、createTrafficRuntime 与全部匹配器/类型
-├── runtime.ts    # 核心运行时工厂：AsyncLocalStorage 隔离、颜色判定、按色分桶存储、事件回调、全局挂载
-├── condition.ts  # 染色条件引擎：规则归一化、优先级排序、内置匹配器、声明式 JSON 规则编译
-└── types.ts      # 覆盖率数据、流量上下文、条件规则与运行时配置类型定义
+├── index.ts              # 纯导出入口（不含任何组装逻辑）
+├── types.ts              # 覆盖率数据、流量上下文、条件规则与运行时配置类型定义
+├── runtime/
+│   ├── index.ts          # class TrafficRuntime：持有下列组件、AsyncLocalStorage 上下文、计数器 register
+│   ├── default.ts        # 默认单例 defaultRuntime 及其解构出的便捷方法
+│   ├── store.ts          # class CoverageStore：按色分桶覆盖率存储（唯一数据源）+ globalThis 全局挂载
+│   ├── color.ts          # class ColorEngine：resolver → rules → ctx.color → unmatchedPolicy
+│   └── listeners.ts      # class Listeners：异常隔离的监听器集合（onHit / onRegister）
+└── condition/
+    ├── index.ts          # 统一导出
+    ├── rules.ts          # 规则归一化、优先级排序、求值
+    ├── matchers.ts       # 内置匹配器 matchHeader / matchQuery / matchPath / matchTag / matchField / allOf / anyOf
+    └── declarative.ts    # 声明式 JSON 规则编译
 ```
+
+`TrafficRuntime` 的公开方法均为绑定实例的箭头函数属性，可解构后脱离实例调用：插桩产物 `import { register } from 'oxc-instrument-traffic'`、业务侧 `import { runWithContext }` 都依赖这一点；内部组件（`CoverageStore` / `ColorEngine` / `Listeners`）只通过 `this.xxx` 调用，使用普通原型方法。
 
 ---
 
@@ -79,7 +90,7 @@ flowchart TB
     subgraph Init["① 启动与模块注册"]
         CONF["业务启动调用 configure() / setConditions() / setColorResolver()<br/>装载声明式规则、编程式条件与 unmatchedPolicy"]
         REG["插桩模块加载执行 register(FileMeta)"]
-        FILES["登记 files.set(path, FileState)<br/>热重载 hash 变更时重建并同步已有颜色分桶"]
+        FILES["store.register(meta)：登记 files.set(path, meta)<br/>热重载 hash 变更时在已有颜色分桶中重建 0 计数"]
         CB_REG["触发 onRegister(meta) 监听器"]
 
         CONF --> RULES["已排序规则集 rules<br/>(priority 降序 + 注册 id 升序)"]
@@ -102,7 +113,7 @@ flowchart TB
     subgraph Collect["③ 按色分桶采集与事件通知"]
         DECIDE{"color !== undefined ?"}
         DROP["丢弃本次计数<br/>（不建桶、不触发 onHit）"]
-        LAZY["coverageOf(state, color)<br/>惰性创建 store[color] 并为所有已注册文件补齐 0 计数"]
+        LAZY["store.coverageOf(color, meta)<br/>惰性创建 buckets[color] 并为所有已注册文件补齐 0 计数"]
         INC["计数器自增<br/>cov.s[id]++ / cov.f[id]++ / cov.b[id][branch]++"]
         GLOBAL["实时同步到 globalThis[globalVar]<br/>(默认 __traffic_coverage__)"]
         CB_HIT["存在监听器时派发 onHit(HitEvent)"]
@@ -150,7 +161,7 @@ export type TrafficContext = {
 - **`enterContext(context)`**：调用 `als.enterWith(context)` 绑定当前异步执行流（适合无法包裹 `next()` 回调的场景）。
 - **`runWithColor(color, fn)`**：继承当前上下文中的 `headers`/`tags` 等字段，仅覆写 `color`。
 
-### 3.2 染色判定引擎与四级优先级链（`condition.ts` + `runtime.ts`）
+### 3.2 染色判定引擎与四级优先级链（`condition/` + `runtime/color.ts`）
 
 每次计数点触发时，`resolveColor(context?)` 实时计算归属颜色，严格按以下顺序求值：
 
@@ -188,38 +199,34 @@ export type TrafficContext = {
 - `Record<string, string>`：值 → 目标颜色映射表；
 - `(value: string) => boolean | string | null | undefined`：自定义函数（仅编程式）。
 
-### 3.3 采集与按色分桶存储模型（`runtime.ts`）
+### 3.3 采集与按色分桶存储模型（`runtime/store.ts`）
 
-运行时内部以双索引共享对象引用存储覆盖率数据，兼顾写入性能与标准 Istanbul 格式输出：
+`buckets[color][path]` 是覆盖率的唯一数据源，`files` 只保存元信息：
 
 ```
-files: Map<filePath, FileState>
-  └── FileState
-        ├── meta: FileMeta                           # 静态元信息（statementMap / fnMap / branchMap / blockMap / hash）
-        └── byColor: Map<color, FileCoverageData>    # 指向 store[color][filePath] 的同一对象引用
-                                      │
-                                      ▼
-store: Record<color, CoverageMapData>   ◄═══ 实时挂载在 globalThis[globalVar]（默认 __traffic_coverage__）
+files: Map<filePath, FileMeta>                # 已注册文件的静态元信息（statementMap / fnMap / branchMap / blockMap / hash）
+
+buckets: Record<color, CoverageMapData>   ◄═══ 实时挂载在 globalThis[globalVar]（默认 __traffic_coverage__）
   ├── ["red"]["/app/src/home.ts"]    = { ...meta, s: {...}, f: {...}, b: {...} }
   └── ["canary"]["/app/src/home.ts"] = { ...meta, s: {...}, f: {...}, b: {...} }
 ```
 
 关键数据流细节：
 - **注册与热重载（`register(meta)`）**：
-  - 首次注册或源码 `meta.hash` 变化时创建/重建 `FileState`，并在所有**已存在**颜色分桶下补齐该文件的 0 计数对象；
-  - 若 `hash` 未变化则直接复用现有 `FileState`。
-- **惰性分桶（`ensureColorBucket` / `coverageOf`）**：
+  - 首次注册或源码 `meta.hash` 变化时更新 `files`，并在所有**已存在**颜色分桶下重建该文件的 0 计数对象；
+  - 若 `hash` 未变化则保留现有计数。
+- **惰性分桶（`coverageOf`）**：
   - 仅在某个 `color` 首次发生命中时才在 `store` 中创建分桶，同时为所有已注册文件补齐 0 计数条目，确保任意颜色导出的覆盖率覆盖全部已加载文件。
 - **低开销热路径**：
-  - 计数点 `s(id)` / `f(id)` / `b(id, branch)` 直接命中 `state.byColor.get(color)` 内存引用自增；
-  - 仅在 `hitListeners.size > 0` 时才构造并派发 `HitEvent`，无订阅者时零事件对象分配。
+  - 计数点 `s(id)` / `f(id)` / `b(id, branch)` 共用同一个 `hit()`，直接对 `buckets[color][path]` 内存引用自增；
+  - 仅在存在 `onHit` 监听器时才构造并派发 `HitEvent`，无订阅者时零事件对象分配。
 - **只读快照与原地重置**：
-  - `getCoverage(color)` 若该颜色尚无任何命中，返回一份临时生成的全 0 快照，**不会污染 `store`**；
-  - `resetCoverage(color?)` 在清空全部颜色时原地 `delete store[k]`，保持 `store` 对象引用不变，确保外部通过 `globalThis[globalVar]` 持有的引用始终有效。
+  - `getCoverage(color)` 若该颜色尚无任何命中，返回一份临时生成的全 0 快照，**不会污染存储**；
+  - `resetCoverage(color?)` 在清空全部颜色时原地 `delete buckets[k]`，保持 `store` 对象引用不变，确保外部通过 `globalThis[globalVar]` 持有的引用始终有效。
 - **全局挂载管理（`setGlobalVar`）**：
   - `defaultRuntime` 默认挂载到 `globalThis.__traffic_coverage__`；
   - 通过 `createTrafficRuntime()` 创建的独立实例默认不挂载（传 `globalVar` 开启）；
-  - 若目标全局变量已存在普通对象会直接复用（兼容多入口/热重载）；切换或关闭时仅清理指向当前 `store` 的旧键。
+  - 若目标全局变量已存在普通对象会直接复用（兼容多入口/热重载）；切换或关闭时仅清理指向当前存储的旧键。
 
 ---
 

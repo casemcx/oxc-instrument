@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   DEFAULT_COLOR,
+  TrafficRuntime,
   allOf,
   anyOf,
   createTrafficRuntime,
@@ -219,4 +220,61 @@ test('声明式规则 configure() + 全局变量实时存储 globalThis[globalVa
   assert.deepEqual(Object.keys(globalStore), [])
   rt.setGlobalVar(false)
   assert.equal((globalThis as Record<string, unknown>)[varName], undefined)
+})
+
+test('分桶存储：新颜色补齐已注册文件、未命中颜色返回快照、热重载重建计数', () => {
+  const rt = createTrafficRuntime()
+  const other: FileMeta = { ...DEMO_META, path: '/app/src/other.ts' }
+  const counter = rt.register(DEMO_META)
+  rt.register(other)
+
+  // 尚未命中的颜色返回 0 计数快照，且不污染存储
+  const snapshot = rt.getCoverage('red')
+  assert.deepEqual(Object.keys(snapshot).sort(), [DEMO_META.path, other.path].sort())
+  assert.deepEqual(rt.getColors(), [])
+
+  // 首次命中新颜色时，为所有已注册文件补齐 0 计数
+  rt.runWithColor('red', () => counter.s(0))
+  const red = rt.getCoverage('red')
+  assert.equal(red[DEMO_META.path]!.s[0], 1)
+  assert.deepEqual(red[other.path]!.s, { 0: 0, 1: 0 })
+
+  // 相同 hash 重复注册保留计数；hash 变化时在已有分桶中重建
+  rt.register(DEMO_META)
+  assert.equal(rt.getCoverage('red')[DEMO_META.path]!.s[0], 1)
+  rt.register({ ...DEMO_META, hash: 'changed' })
+  assert.equal(rt.getCoverage('red')[DEMO_META.path]!.s[0], 0)
+  assert.equal(rt.getCoverage('red')[DEMO_META.path]!.hash, 'changed')
+  assert.equal(rt.getRegisteredFiles().length, 2)
+})
+
+test('监听器与解析器异常隔离，不影响计数与其他监听器', () => {
+  const hits: HitEvent[] = []
+  const rt = createTrafficRuntime({
+    colorResolver: () => {
+      throw new Error('resolver boom')
+    },
+    onHit: () => {
+      throw new Error('listener boom')
+    },
+  })
+  rt.onHit((event) => hits.push(event))
+  const counter = rt.register(DEMO_META)
+
+  assert.doesNotThrow(() => counter.b(0, 1))
+  assert.equal(hits.length, 1)
+  assert.deepEqual(hits[0]!.branch, 1)
+  assert.equal(hits[0]!.color, DEFAULT_COLOR)
+  assert.deepEqual(rt.getCoverage()[DEMO_META.path]!.b, { 0: [0, 1] })
+})
+
+test('TrafficRuntime 实例方法可解构后脱离实例调用', () => {
+  const rt = new TrafficRuntime({ conditions: [matchHeader('x-lane')] })
+  const { register, runWithContext, getCoverage, resetCoverage, getColors } = rt
+  const counter = register(DEMO_META)
+  runWithContext({ headers: { 'x-lane': 'blue' } }, () => counter.s(1))
+  assert.equal(getCoverage('blue')[DEMO_META.path]!.s[1], 1)
+  resetCoverage()
+  assert.deepEqual(getColors(), [])
+  assert.ok(createTrafficRuntime() instanceof TrafficRuntime)
 })

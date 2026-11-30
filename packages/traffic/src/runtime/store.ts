@@ -4,11 +4,15 @@ import type { CoverageMapData, FileCoverageData, FileMeta } from '../types.ts'
 export const DEFAULT_GLOBAL_VAR = '__traffic_coverage__'
 
 type Buckets = Record<string, CoverageMapData>
+type Part = { meta: FileMeta; offset: number }
+
+/** 同一文件各分片计数点 id 的偏移步长（单个分片的计数点数量远小于该值） */
+const PART_STRIDE = 1_000_000
 
 const g = globalThis as Record<string, unknown>
 
 /** 根据 `FileMeta` 初始化所有计数为 0 的标准 Istanbul `FileCoverageData` */
-function createFileCoverage(meta: FileMeta): FileCoverageData {
+function createFileCoverage({ part: _part, ...meta }: FileMeta): FileCoverageData {
   const s: Record<string, number> = {}
   for (const key of Object.keys(meta.statementMap)) s[key] = 0
   const f: Record<string, number> = {}
@@ -20,6 +24,45 @@ function createFileCoverage(meta: FileMeta): FileCoverageData {
   return { ...meta, s, f, b }
 }
 
+function shiftKeys<T>(map: Record<string, T>, offset: number, target: Record<string, T>) {
+  for (const [key, value] of Object.entries(map)) target[Number(key) + offset] = value
+}
+
+/** 按偏移合并同一文件的各分片元信息；只有一个分片时原样返回 */
+function mergeParts(parts: Map<string, Part>): FileMeta {
+  const list = Array.from(parts.values())
+  if (list.length === 1 && list[0]!.offset === 0) return list[0]!.meta
+  const merged: FileMeta = {
+    path: list[0]!.meta.path,
+    hash: list.map((part) => part.meta.hash).join('+'),
+    statementMap: {},
+    fnMap: {},
+    branchMap: {},
+  }
+  for (const { meta, offset } of list) {
+    shiftKeys(meta.statementMap, offset, merged.statementMap)
+    shiftKeys(meta.fnMap, offset, merged.fnMap)
+    shiftKeys(meta.branchMap, offset, merged.branchMap)
+    if (!meta.blockMap) continue
+    const blockMap = (merged.blockMap ??= {})
+    for (const [key, block] of Object.entries(meta.blockMap)) {
+      blockMap[Number(key) + offset] = {
+        ...block,
+        counter: { ...block.counter, id: block.counter.id + offset },
+      }
+    }
+  }
+  return merged
+}
+
+/** 重建文件计数时保留未变化分片（id 不在 `[offset, offset + PART_STRIDE)` 内）的已有计数 */
+function keepCounts<T>(prev: Record<string, T>, next: Record<string, T>, offset: number) {
+  for (const [key, value] of Object.entries(prev)) {
+    const id = Number(key)
+    if ((id < offset || id >= offset + PART_STRIDE) && key in next) next[key] = value
+  }
+}
+
 function isPlainObject(value: unknown): value is Buckets {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
@@ -29,7 +72,9 @@ function isPlainObject(value: unknown): value is Buckets {
  * 若全局同名对象已存在且为普通对象，直接复用（兼容多入口/热重载场景）。
  */
 export class CoverageStore {
+  /** 合并各分片后的文件元信息 */
   private readonly files = new Map<string, FileMeta>()
+  private readonly parts = new Map<string, Map<string, Part>>()
   private readonly buckets: Buckets
   private globalName: string | undefined
 
@@ -40,11 +85,36 @@ export class CoverageStore {
     if (this.globalName) g[this.globalName] = this.buckets
   }
 
-  /** 登记文件；首次注册或源码 hash 变化（如热重载）时，在所有已有分桶中重建该文件的 0 计数 */
-  register(meta: FileMeta): void {
-    if (this.files.get(meta.path)?.hash === meta.hash) return
-    this.files.set(meta.path, meta)
-    for (const bucket of Object.values(this.buckets)) bucket[meta.path] = createFileCoverage(meta)
+  /**
+   * 登记文件（分片）并返回该分片计数点 id 在合并后文件中的偏移；
+   * 首次注册或源码 hash 变化（如热重载）时，在所有已有分桶中重建该分片的 0 计数，其他分片计数保留。
+   */
+  register(meta: FileMeta): number {
+    let parts = this.parts.get(meta.path)
+    if (!parts) this.parts.set(meta.path, (parts = new Map()))
+    const name = meta.part ?? ''
+    const prev = parts.get(name)
+    if (prev?.meta.hash === meta.hash) return prev.offset
+    const offset = prev?.offset ?? parts.size * PART_STRIDE
+    parts.set(name, { meta, offset })
+    const merged = mergeParts(parts)
+    this.files.set(meta.path, merged)
+    for (const bucket of Object.values(this.buckets)) {
+      const old = bucket[meta.path]
+      const next = createFileCoverage(merged)
+      if (old) {
+        keepCounts(old.s, next.s, offset)
+        keepCounts(old.f, next.f, offset)
+        keepCounts(old.b, next.b, offset)
+      }
+      bucket[meta.path] = next
+    }
+    return offset
+  }
+
+  /** 获取合并各分片后的文件元信息 */
+  metaOf(path: string): FileMeta | undefined {
+    return this.files.get(path)
   }
 
   /** 计数热路径：获取文件在指定颜色下的实时计数对象（惰性创建） */

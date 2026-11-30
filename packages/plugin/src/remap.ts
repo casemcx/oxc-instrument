@@ -20,6 +20,8 @@ import type {
  * - `const _hoisted_1 = {...}`：静态提升节点
  */
 const GENERATED_CODE_RE = /^(?:_cache\[\d+\]|const _hoisted_\d+\b)/
+/** 计数点起点到模板元素片段之间允许跳过的前缀：`(`、空白与 `_openBlock()` / `_openBlock(true)` */
+const OPEN_BLOCK_PREFIX_RE = /^[\s(]*(?:_openBlock\(\w*\),\s*)?$/
 
 export type RemapOptions = {
   /** 当前模块（插桩前）的代码 */
@@ -73,17 +75,16 @@ export function remapMeta(meta: FileMeta, options: RemapOptions): FileMeta | und
   }
 
   /**
-   * 起始位置：若起点与其后第一个片段之间只有 `(` / 空白（如模板编译出的 `(_openBlock(), ...)`），
+   * 起始位置：若起点与其后第一个片段之间只有 `(` / 空白 / `_openBlock()`（如模板编译出的 `(_openBlock(), ...)`），
    * 取该片段（即对应的模板元素），否则同 `mapPos`。
+   * vue-loader / swc 产出的模板 sourcemap 不含 `_openBlock` 等辅助函数的片段，需要跳过它们才能落到元素上。
    */
   const mapStart = (pos: Position): Position | undefined => {
     for (const segment of mappings[pos.line - 1] ?? []) {
       if (segment[0] < pos.column) continue
-      if (
-        segment.length < 4 ||
-        !/^[\s(]*$/.test(textAt(pos.line, pos.column, segment[0] - pos.column))
-      )
-        break
+      if (!OPEN_BLOCK_PREFIX_RE.test(textAt(pos.line, pos.column, segment[0] - pos.column))) break
+      // 无源码位置的片段（如 swc 重新生成代码时插入的）不代表元素，继续向后找
+      if (segment.length < 4) continue
       const [, sourceIndex, line, column] = segment as [number, number, number, number]
       if (selfSources.has(sourceIndex)) return { line: line + 1, column }
       break

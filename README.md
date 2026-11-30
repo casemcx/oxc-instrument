@@ -2,13 +2,13 @@
 
 基于 **Oxc + napi-rs 纯 WASM** 的 Node.js（ESM，`Node >= 16`）代码编译插桩与流量染色方案。
 
-项目拆分为三个职责解耦的包：
+项目拆分为三个职责解耦的包（各包目录下的 `README.md` 提供独立的安装与使用说明）：
 
-| 包名                     | 目录                  | 依赖位置                      | 核心职责                                                                                                                            |
-| ------------------------ | --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `oxc-instrument`         | `packages/instrument` | `devDependencies`（仅构建期） | Rust + Oxc 编译为单线程 `wasm32-wasip1` 纯 WASM；负责 JS/TS 离线编译、Istanbul 兼容插桩、sourcemap 合并、构建期/插桩期回调          |
-| `oxc-instrument-traffic` | `packages/traffic`    | `dependencies`（仅运行期）    | 零外部依赖的纯轻量 ESM 运行时；负责染色条件引擎、`AsyncLocalStorage` 异步上下文透传、按染色维度分桶计数、运行期命中回调与覆盖率导出 |
-| `oxc-instrument-vue`     | `packages/vue`        | `devDependencies`（仅构建期） | Vite 插件：在 `@vitejs/plugin-vue` 之后插桩 `.vue`（script + template）与 JS/TS，并按 sourcemap 将计数点映射回 `.vue` 源码；运行期配合 `oxc-instrument-traffic/browser` |
+| 包名                     | 目录                  | 依赖位置                      | 核心职责                                                                                                                                                                                |
+| ------------------------ | --------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxc-instrument`         | `packages/instrument` | `devDependencies`（仅构建期） | Rust + Oxc 编译为单线程 `wasm32-wasip1` 纯 WASM；负责 JS/TS 离线编译、Istanbul 兼容插桩、sourcemap 合并、构建期/插桩期回调                                                              |
+| `oxc-instrument-traffic` | `packages/traffic`    | `dependencies`（仅运行期）    | 零外部依赖的纯轻量 ESM 运行时；负责染色条件引擎、`AsyncLocalStorage` 异步上下文透传、按染色维度分桶计数、运行期命中回调与覆盖率导出                                                     |
+| `oxc-instrument-plugin`  | `packages/plugin`     | `devDependencies`（仅构建期） | 基于 unplugin 的 Vite / webpack 5 / Rspack 插件：在框架编译之后插桩 `.vue`（script + template）与 JS/TS，并按 sourcemap 将计数点映射回源码；运行期配合 `oxc-instrument-traffic/browser` |
 
 ---
 
@@ -46,7 +46,7 @@ TS / JS 源码
 `oxc-instrument` 与 `oxc-instrument-traffic` 之间不强耦合，只通过极简协议对接：
 
 - `register(meta: FileMeta): FileCounter`
-- `FileMeta`：`{ path, hash, statementMap, fnMap, branchMap }`
+- `FileMeta`：`{ path, hash, statementMap, fnMap, branchMap, blockMap?, part? }`（`part` 用于同一文件拆成多个模块时由运行时合并）
 - `FileCounter`：`{ s(id), f(id), b(id, branch) }`
 
 因此你可以直接使用 `oxc-instrument-traffic`，也可以按此协议实现任意自定义运行时。
@@ -61,7 +61,7 @@ TS / JS 源码
 # 安装依赖
 pnpm install
 
-# 全量构建（编译 Rust -> wasm/oxc-instrument.wasm，再编译两个包的 TS -> dist/）
+# 全量构建（编译 Rust -> wasm/oxc-instrument.wasm，再依次编译三个包的 TS -> dist/）
 pnpm build
 
 # 仅构建 WASM 或仅构建 TS
@@ -483,55 +483,82 @@ const isolated = createTrafficRuntime({
 
 ---
 
-## 五、Vue / 浏览器端覆盖率（`oxc-instrument-vue` + `oxc-instrument-traffic/browser`）
+## 五、前端 / 浏览器端覆盖率（`oxc-instrument-plugin` + `oxc-instrument-traffic/browser`）
 
 ### 1. 接入
+
+业务项目需安装 `oxc-instrument-plugin`（`devDependencies`）与 `oxc-instrument-traffic`（`dependencies`）。插件基于 unplugin，按打包工具从不同子路径导入，配置项一致：
 
 ```ts
 // vite.config.ts
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-import vueCoverage from 'oxc-instrument-vue'
+import coverage from 'oxc-instrument-plugin/vite'
 
 export default defineConfig({
-  plugins: [
-    vue(),
-    vueCoverage({
-      enabled: process.env.COVERAGE === 'true',
-      // 以下均为默认值
-      runtime: 'oxc-instrument-traffic/browser',
-      template: true,
-    }),
-  ],
+  plugins: [vue(), coverage({ enabled: process.env.COVERAGE === 'true' })],
 })
 ```
 
-业务项目需安装 `oxc-instrument-vue`（`devDependencies`）与 `oxc-instrument-traffic`（`dependencies`），`vite dev` 与 `vite build` 均可使用（SSR 产物不插桩）。
+```js
+// webpack.config.mjs（Vue CLI 5 可在 vue.config.mjs 的 configureWebpack.plugins 中加入同一插件）
+import { VueLoaderPlugin } from 'vue-loader'
+import coverage from 'oxc-instrument-plugin/webpack'
+
+export default {
+  module: { rules: [{ test: /\.vue$/, loader: 'vue-loader' }] },
+  plugins: [new VueLoaderPlugin(), coverage({ enabled: process.env.COVERAGE === 'true' })],
+}
+```
+
+```js
+// rspack.config.mjs
+import coverage from 'oxc-instrument-plugin/rspack'
+
+export default {
+  devtool: 'hidden-source-map', // builtin:swc-loader 仅在开启 devtool 时保留 sourcemap
+  plugins: [/* VueLoaderPlugin 等 */ coverage()],
+}
+```
+
+- Vite：`vite dev` 与 `vite build` 均可使用；`build.sourcemap` 关闭时插件会自动让 plugin-vue 生成中间 sourcemap。
+- webpack：未开启 `devtool` 时插件会只为参与插桩的模块打开 `loaderContext.sourceMap`，不影响最终产物。
+- Rspack：Rust 侧 loader 不受上述开关影响，需开启 `devtool`（推荐 `'hidden-source-map'`），否则相关模块会被跳过并给出警告。
+- SSR 产物（Vite `ssr` / webpack、Rspack `target: 'node'`）不插桩。
+
+完整配置项与 Vue CLI / Rspack 示例见 [`packages/plugin/README.md`](./packages/plugin/README.md)。
 
 ### 2. 插桩原理
 
-1. 插件以 `enforce: 'post'` 运行，拿到的是 `@vitejs/plugin-vue` 已编译好的 JS（`<script setup>` 宏、TS、template render 函数均已展开），直接复用 `oxc-instrument` 的 `instrument()` 插桩。
-2. 通过 `this.getCombinedSourcemap()` 把每个计数点的位置映射回 `.vue` 源码：
+1. 插件以 `enforce: 'post'` 运行，拿到的是 `@vitejs/plugin-vue` / `vue-loader` 已编译好的 JS（`<script setup>` 宏、TS、template render 函数均已展开），直接复用 `oxc-instrument` 的 `instrument()` 插桩。
+2. 通过 sourcemap（Vite 为 `this.getCombinedSourcemap()`，webpack / Rspack 为 loader 的 input sourcemap）把每个计数点的位置映射回 `.vue` 源码：
    - 起点映射不到源文件的计数点视为编译器生成代码并丢弃（render / setup 包装函数、HMR 代码、`export default` 等）；
    - `_cache[n] || (...)` 事件缓存、`const _hoisted_n` 静态提升按代码模式过滤；
    - `build.sourcemap` 关闭时插件会自动让 plugin-vue 生成中间 sourcemap。
 3. 映射后的 `FileMeta` 内联回产物，运行时忽略被过滤掉的计数点，导出的数据始终是合法的 Istanbul 格式。
+4. webpack / Rspack 中 vue-loader 会把同一个 `.vue` 拆成 `?vue&type=script` 与 `?vue&type=template` 两个模块：插件为其元信息标注 `part`，运行时按 `path` 合并为一份覆盖率（计数点 id 按分片偏移）；vue-loader pitcher 内联导致的重复 loader 只会生效一次。
 
 template 中被统计的逻辑：
 
-| 模板写法 | 统计为 |
-| --- | --- |
-| `v-if` / `v-else-if` / `v-else` | `cond-expr` 分支，各分支位置对应各自元素 |
-| `{{ a ? b : c }}`、`:class="x && 'y'"` 等表达式 | `cond-expr` / `binary-expr` 分支 |
-| `v-for` | 函数（每渲染一项计一次） |
-| `@click="..."` 等事件 | 函数（每触发一次计一次） |
+| 模板写法                                        | 统计为                                   |
+| ----------------------------------------------- | ---------------------------------------- |
+| `v-if` / `v-else-if` / `v-else`                 | `cond-expr` 分支，各分支位置对应各自元素 |
+| `{{ a ? b : c }}`、`:class="x && 'y'"` 等表达式 | `cond-expr` / `binary-expr` 分支         |
+| `v-for`                                         | 函数（每渲染一项计一次）                 |
+| `@click="..."` 等事件                           | 函数（每触发一次计一次）                 |
 
 ### 3. 浏览器端染色
 
 浏览器没有 `AsyncLocalStorage`，颜色按**页面会话**判定。默认规则（`src/traffic.browser.config.ts`）依次读取 URL 参数 → Cookie → localStorage 中的 `x-dye-color`。Cookie 会随请求带到服务端，前后端可以共用同一颜色：
 
 ```ts
-import { configure, matchCookie, refreshContext, setColor, setConditions } from 'oxc-instrument-traffic/browser'
+import {
+  configure,
+  matchCookie,
+  refreshContext,
+  setColor,
+  setConditions,
+} from 'oxc-instrument-traffic/browser'
 
 setConditions([matchCookie('x-env', { canary: 'canary', gray: 'gray' })])
 configure({ rules: [{ cookie: 'x-dye-color' }], unmatched: 'ignore' })

@@ -3,7 +3,7 @@ import config from './traffic.browser.config.ts'
 
 /**
  * 浏览器端默认运行时实例：
- * - 插桩代码可直接 `import { register } from "oxc-instrument-traffic/browser"`（`oxc-instrument-vue` 默认即使用此入口）
+ * - 插桩代码可直接 `import { register } from "oxc-instrument-traffic/browser"`（`oxc-instrument-plugin` 默认即使用此入口）
  * - 初始配置来自构建期的 `src/traffic.browser.config.ts`，覆盖率按颜色分桶挂载在 `window.__traffic_coverage__`
  */
 export const defaultBrowserRuntime = new BrowserTrafficRuntime()

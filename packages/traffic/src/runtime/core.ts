@@ -48,12 +48,13 @@ export abstract class TrafficRuntimeCore<TContext> implements CoverageRuntime {
 
   /** 插桩文件模块加载时调用：登记文件元信息并返回语句/函数/分支计数器 */
   readonly register = (meta: FileMeta): FileCounter => {
-    this.store.register(meta)
+    const offset = this.store.register(meta)
     this.registerListeners.emit(meta)
+    const { path } = meta
     return {
-      s: (id) => this.hit(meta, 's', id),
-      f: (id) => this.hit(meta, 'f', id),
-      b: (id, branch) => this.hit(meta, 'b', id, branch),
+      s: (id) => this.hit(path, 's', id + offset),
+      f: (id) => this.hit(path, 'f', id + offset),
+      b: (id, branch) => this.hit(path, 'b', id + offset, branch),
     }
   }
 
@@ -140,9 +141,11 @@ export abstract class TrafficRuntimeCore<TContext> implements CoverageRuntime {
   readonly resetCoverage = (color?: string): void => this.store.reset(color)
 
   /** 计数热路径：判定颜色 → 分桶自增 → 有订阅者时派发命中事件 */
-  private hit(meta: FileMeta, kind: HitKind, id: number, branch?: number): void {
+  private hit(path: string, kind: HitKind, id: number, branch?: number): void {
     const color = this.currentColor()
     if (color === undefined) return
+    // 取合并各分片后的元信息（同一文件的其他分片可能在本分片之后才注册）
+    const meta = this.store.metaOf(path)!
     const cov = this.store.coverageOf(color, meta)
     let count: number
     if (kind === 'b') {

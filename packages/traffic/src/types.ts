@@ -23,6 +23,11 @@ export type FileMeta = {
   branchMap: Record<string, BranchMapping>
   /** goc 风格基本块映射（精确起止位置 + 语句数 + 计数器引用） */
   blockMap?: Record<string, BlockMapping>
+  /**
+   * 同一源文件被拆成多个模块时的分片名（如 webpack vue-loader 的 `script` / `template` 子模块）。
+   * 运行时按 `path` 合并各分片（计数点 id 按分片偏移），单模块文件无需设置。
+   */
+  part?: string
 }
 
 /** istanbul FileCoverage 数据格式 */

@@ -247,6 +247,31 @@ test('分桶存储：新颜色补齐已注册文件、未命中颜色返回快�
   assert.equal(rt.getRegisteredFiles().length, 2)
 })
 
+test('同一文件的多个分片（如 vue-loader script / template 子模块）按 path 合并计数', () => {
+  const rt = createTrafficRuntime()
+  const script = rt.register({ ...DEMO_META, part: 'script' })
+  rt.runWithColor('red', () => script.s(0))
+  const template = rt.register({ ...DEMO_META, hash: 'tpl', part: 'template' })
+  rt.runWithColor('red', () => {
+    template.s(0)
+    template.b(0, 1)
+  })
+
+  const file = rt.getCoverage('red')[DEMO_META.path]!
+  assert.equal(rt.getRegisteredFiles().length, 1)
+  assert.equal(file.hash, 'abc123+tpl')
+  assert.equal('part' in file, false)
+  assert.deepEqual(file.s, { 0: 1, 1: 0, 1000000: 1, 1000001: 0 })
+  assert.deepEqual(file.b, { 0: [0, 0], 1000000: [0, 1] })
+  assert.equal(Object.keys(file.fnMap).length, 2)
+
+  // 模板分片热更新：只重建该分片计数，script 分片计数保留
+  const next = rt.register({ ...DEMO_META, hash: 'tpl2', part: 'template' })
+  rt.runWithColor('red', () => next.s(1))
+  const updated = rt.getCoverage('red')[DEMO_META.path]!
+  assert.deepEqual(updated.s, { 0: 1, 1: 0, 1000000: 0, 1000001: 1 })
+})
+
 test('监听器与解析器异常隔离，不影响计数与其他监听器', () => {
   const hits: HitEvent[] = []
   const rt = createTrafficRuntime({

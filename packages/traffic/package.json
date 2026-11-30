@@ -2,7 +2,7 @@
   "name": "oxc-instrument-traffic",
   "version": "0.1.0",
   "type": "module",
-  "description": "面向 Node.js 与浏览器的流量染色条件与覆盖率采集运行时，配合 oxc-instrument / oxc-instrument-vue 使用",
+  "description": "面向 Node.js 与浏览器的流量染色条件与覆盖率采集运行时，配合 oxc-instrument / oxc-instrument-plugin 使用",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

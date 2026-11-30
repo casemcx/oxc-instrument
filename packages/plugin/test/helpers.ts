@@ -2,46 +2,41 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import type { TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import vue from '@vitejs/plugin-vue'
 import type { FileMeta, Range } from 'oxc-instrument'
-import { build, createServer, type Rollup } from 'vite'
-import vueCoverage, { findTemplateLines, type VueCoverageOptions } from '../src/index.ts'
 
-const root = path.join(import.meta.dirname, 'fixtures/basic')
-const COUNTER = path.join(root, 'src/Counter.vue')
-const MAIN = path.join(root, 'src/main.ts')
+/** fixture 中 Counter.vue 的总行数 */
+export const COUNTER_LINES = 26
 
-type Collected = Record<string, FileMeta>
+/** 按 path 收集插桩元信息；同一文件的多个分片（webpack 下的 script / template 子模块）分别保存 */
+export type Collected = Record<string, FileMeta[]>
 
-async function buildFixture(options: VueCoverageOptions = {}) {
+export function collector() {
   const metas: Collected = {}
-  const result = (await build({
-    root,
-    logLevel: 'silent',
-    configFile: false,
-    plugins: [
-      vue(),
-      vueCoverage({ ...options, onInstrumented: (meta) => (metas[meta.path] = meta) }),
-    ],
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry: COUNTER, formats: ['es'], fileName: 'counter' },
-      rollupOptions: { external: [/^vue$/, /^oxc-instrument-traffic/] },
-    },
-  })) as Rollup.RollupOutput | Rollup.RollupOutput[]
-  const output = (Array.isArray(result) ? result[0]! : result).output
-  const chunk = output.find((item): item is Rollup.OutputChunk => item.type === 'chunk')!
-  return { metas, code: chunk.code }
+  return {
+    metas,
+    onInstrumented: (meta: FileMeta) => void (metas[meta.path] ??= []).push(meta),
+  }
 }
 
-const lineOf = (range: Range) => range.start.line
-const branchesAt = (meta: FileMeta, line: number) =>
+/** 把同一文件的所有分片拍平为一个 FileMeta，便于按行断言（key 加分片前缀避免冲突） */
+export function flatten(list: FileMeta[] | undefined): FileMeta {
+  assert.ok(list?.length, '应收集到元信息')
+  const merged: FileMeta = { ...list[0]!, statementMap: {}, fnMap: {}, branchMap: {} }
+  list.forEach((meta, i) => {
+    for (const [k, v] of Object.entries(meta.statementMap)) merged.statementMap[`${i}:${k}`] = v
+    for (const [k, v] of Object.entries(meta.fnMap)) merged.fnMap[`${i}:${k}`] = v
+    for (const [k, v] of Object.entries(meta.branchMap)) merged.branchMap[`${i}:${k}`] = v
+  })
+  return merged
+}
+
+export const lineOf = (range: Range) => range.start.line
+export const branchesAt = (meta: FileMeta, line: number) =>
   Object.values(meta.branchMap).filter((b) => b.loc.start.line === line)
 
-function assertWithinFile(meta: FileMeta, lines: number) {
+export function assertWithinFile(meta: FileMeta, lines: number) {
   const ranges = [
     ...Object.values(meta.statementMap),
     ...Object.values(meta.fnMap).flatMap((f) => [f.loc, f.decl]),
@@ -50,11 +45,9 @@ function assertWithinFile(meta: FileMeta, lines: number) {
   for (const r of ranges) assert.ok(r.start.line >= 1 && r.end.line <= lines, JSON.stringify(r))
 }
 
-test('build：script 与 template 计数点映射回 .vue 源码，过滤编译器生成代码', async () => {
-  const { metas, code } = await buildFixture()
-  const meta = metas[COUNTER]!
-  assert.ok(meta, '应收集到 Counter.vue 的元信息')
-  assertWithinFile(meta, 26)
+/** Counter.vue 的 script 与 template 计数点都应映射回源码，且过滤编译器生成代码 */
+export function assertCounterMeta(meta: FileMeta) {
+  assertWithinFile(meta, COUNTER_LINES)
 
   // <script setup>
   assert.deepEqual(
@@ -86,62 +79,7 @@ test('build：script 与 template 计数点映射回 .vue 源码，过滤编译�
   // `_cache[0] || (...)` 事件缓存不应成为分支；setup / render 包装函数不应计入
   assert.equal(branchesAt(meta, 23).length + branchesAt(meta, 24).length, 0)
   assert.equal(Object.values(meta.fnMap).filter((f) => f.name === 'setup').length, 0)
-
-  assert.match(code, /from "oxc-instrument-traffic\/browser"/)
-  assert.ok(
-    code.includes(JSON.stringify(JSON.stringify(meta))),
-    '产物内联的应是映射回源码后的元信息',
-  )
-})
-
-test('template: false 时只统计 <script>', async () => {
-  const { metas } = await buildFixture({ template: false })
-  const meta = metas[COUNTER]!
-  const [from, to] = findTemplateLines(
-    `<script>\n</script>\n\n<template>\n  <div/>\n</template>\n`,
-  )!
-  assert.deepEqual([from, to], [4, 6])
-  const lines = [
-    ...Object.values(meta.statementMap).map(lineOf),
-    ...Object.values(meta.fnMap).map((f) => lineOf(f.loc)),
-    ...Object.values(meta.branchMap).map((b) => lineOf(b.loc)),
-  ]
-  assert.ok(lines.length > 0)
-  assert.ok(
-    lines.every((line) => line < 14),
-    `不应包含模板行：${lines}`,
-  )
-})
-
-test('enabled: false 时不插桩', async () => {
-  const { metas, code } = await buildFixture({ enabled: false })
-  assert.deepEqual(metas, {})
-  assert.doesNotMatch(code, /oxc-instrument-traffic/)
-})
-
-test('dev server：.vue 与 .ts 模块均被插桩，HMR 等生成代码被过滤', async () => {
-  const metas: Collected = {}
-  const server = await createServer({
-    root,
-    logLevel: 'silent',
-    configFile: false,
-    plugins: [vue(), vueCoverage({ onInstrumented: (meta) => (metas[meta.path] = meta) })],
-    server: { middlewareMode: true, hmr: false },
-  })
-  try {
-    const vueResult = await server.transformRequest('/src/Counter.vue')
-    const tsResult = await server.transformRequest('/src/main.ts')
-    assert.match(vueResult!.code, /__oxc_cov_register/)
-    assert.match(tsResult!.code, /__oxc_cov_register/)
-  } finally {
-    await server.close()
-  }
-  const meta = metas[COUNTER]!
-  assertWithinFile(meta, 26)
-  assert.deepEqual(branchesAt(meta, 16)[0]!.locations.map(lineOf), [16, 17])
-  assert.equal(Object.keys(metas[MAIN]!.statementMap).length, 1)
-  assert.equal(lineOf(Object.values(metas[MAIN]!.fnMap)[0]!.loc), 4)
-})
+}
 
 type TestNode = {
   tag: string
@@ -151,9 +89,12 @@ type TestNode = {
   parent?: TestNode
 }
 
-test('端到端：组件真实渲染 + 浏览器运行时按 Cookie 染色分桶计数', async (t) => {
-  const { code } = await buildFixture()
-  const dir = mkdtempSync(path.join(tmpdir(), 'oxc-vue-'))
+/**
+ * 端到端：加载打包产物中的 Counter 组件，用自定义渲染器真实渲染并点击一次 `+`，
+ * 断言浏览器运行时按 Cookie 染色后写入 red 分桶的计数。
+ */
+export async function assertCounterRuntime(t: TestContext, code: string, counterPath: string) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'oxc-plugin-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = path.join(dir, 'counter.mjs')
   writeFileSync(
@@ -166,14 +107,16 @@ test('端到端：组件真实渲染 + 浏览器运行时按 Cookie 染色分桶
       ),
   )
 
+  // 先于伪造的 document 加载 vue，避免 runtime-dom 初始化时把它当成真实 DOM
+  const { createRenderer, h, nextTick } = await import('vue')
   const g = globalThis as Record<string, unknown>
   g.document = { cookie: 'x-dye-color=red' }
   t.after(() => delete g.document)
   const traffic = await import('oxc-instrument-traffic/browser')
+  traffic.resetCoverage()
   traffic.setColor(undefined)
   traffic.refreshContext()
 
-  const { createRenderer, h, nextTick } = await import('vue')
   const create = (tag: string, text = ''): TestNode => ({ tag, text, children: [], props: {} })
   const { createApp } = createRenderer<TestNode, TestNode>({
     createElement: (tag) => create(tag),
@@ -209,7 +152,7 @@ test('端到端：组件真实渲染 + 浏览器运行时按 Cookie 染色分桶
   ;(buttons[0]!.props.onClick as (e: unknown) => void)({})
   await nextTick()
 
-  const cov = traffic.getCoverage('red')[COUNTER]!
+  const cov = traffic.getCoverage('red')[counterPath]!
   assert.ok(cov, 'red 颜色下应有 Counter.vue 覆盖率')
   const branchHits = (line: number) =>
     Object.entries(cov.branchMap)
@@ -235,4 +178,4 @@ test('端到端：组件真实渲染 + 浏览器运行时按 Cookie 染色分桶
     (globalThis as Record<string, unknown>).__traffic_coverage__,
     traffic.getAllCoverage(),
   )
-})
+}

@@ -1,0 +1,37 @@
+{
+  "name": "@oxc-instrument/compiler",
+  "version": "0.1.0",
+  "description": "基于 Oxc + napi-rs 原生扩展的纯 Rust JS/TS 编译插桩器（单次解析 AST 插桩 + rayon 多核并行项目构建）",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "napi": {
+    "binaryName": "compiler",
+    "packageName": "@oxc-instrument/compiler",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc"
+    ]
+  },
+  "scripts": {
+    "build": "napi build --platform --release --js index.js --dts index.d.ts",
+    "build:debug": "napi build --platform --js index.js --dts index.d.ts",
+    "create-npm-dirs": "napi create-npm-dirs",
+    "artifacts": "napi artifacts",
+    "version": "napi version",
+    "prepublish:napi": "napi prepublish -t npm",
+    "test": "node --test \"test/**/*.test.mts\""
+  }
+}

@@ -1,53 +1,37 @@
 {
-  "name": "oxc-instrument",
+  "name": "@oxc-instrument/instrument",
   "version": "0.1.0",
-  "type": "module",
-  "description": "基于 Oxc + napi-rs WASM 的 Node.js 编译插桩工具，支持 Istanbul 与回调运行时模式",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./package.json": "./package.json"
-  },
-  "bin": {
-    "oxc-instrument": "./dist/cli.js"
-  },
+  "description": "基于 Oxc + napi-rs 原生扩展的单文件 JS/TS 覆盖率插桩器（面向 Node.js JIT 插桩）",
+  "main": "index.js",
+  "types": "index.d.ts",
   "files": [
-    "dist",
-    "wasm"
+    "index.js",
+    "index.d.ts"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "napi": {
-    "binaryName": "oxc-instrument",
+    "binaryName": "instrument",
+    "packageName": "@oxc-instrument/instrument",
     "targets": [
-      "wasm32-wasip1"
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc"
     ]
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:wasm": "node scripts/build.mjs --wasm-only",
-    "build:ts": "node scripts/build.mjs --ts-only",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test \"test/**/*.test.ts\""
-  },
-  "dependencies": {
-    "@napi-rs/wasm-runtime": "^1.2.7"
-  },
-  "peerDependencies": {
-    "typescript": ">=5.0.0"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "@emnapi/core": "2.0.0-beta.3",
-    "@emnapi/runtime": "2.0.0-beta.3",
-    "@napi-rs/cli": "^3.11.1",
-    "emnapi": "2.0.0-beta.3"
+    "build": "napi build --platform --release --js index.js --dts index.d.ts",
+    "build:debug": "napi build --platform --js index.js --dts index.d.ts",
+    "create-npm-dirs": "napi create-npm-dirs",
+    "artifacts": "napi artifacts",
+    "version": "napi version",
+    "prepublish:napi": "napi prepublish -t npm",
+    "test": "node --test \"test/**/*.test.mts\""
   }
 }

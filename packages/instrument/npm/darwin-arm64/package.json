@@ -1,0 +1,21 @@
+{
+  "name": "@oxc-instrument/instrument-darwin-arm64",
+  "version": "0.1.0",
+  "cpu": [
+    "arm64"
+  ],
+  "main": "instrument.darwin-arm64.node",
+  "files": [
+    "instrument.darwin-arm64.node"
+  ],
+  "description": "基于 Oxc + napi-rs 原生扩展的单文件 JS/TS 覆盖率插桩器（面向 Node.js JIT 插桩）",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "os": [
+    "darwin"
+  ]
+}

@@ -1,17 +1,23 @@
 {
-  "name": "oxc-instrument-monorepo",
+  "name": "oxc-instrument",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter oxc-instrument build && pnpm --filter oxc-instrument-traffic build && pnpm --filter oxc-instrument-plugin build",
-    "build:wasm": "pnpm --filter oxc-instrument build:wasm",
-    "build:ts": "pnpm -r build:ts",
-    "test": "pnpm --filter oxc-instrument test && pnpm --filter oxc-instrument-traffic test && pnpm --filter oxc-instrument-plugin test",
-    "typecheck": "pnpm -r typecheck",
-    "format": "bun fmt",
-    "format:check": "bun fmt --check"
+    "build": "pnpm -r build",
+    "build:debug": "pnpm -r build:debug",
+    "create-npm-dirs": "pnpm -r create-npm-dirs",
+    "artifacts": "pnpm -r artifacts",
+    "release:platform": "node scripts/publish.mjs platform",
+    "release:main": "node scripts/publish.mjs main",
+    "release:version": "node scripts/publish.mjs version",
+    "test": "pnpm test:rust && pnpm test:js",
+    "test:rust": "cargo test --workspace",
+    "test:js": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@napi-rs/cli": "^3.11.1",
     "@types/node": "^22.0.0",
     "prettier": "^3.10.1",
     "typescript": "~6.0.0"

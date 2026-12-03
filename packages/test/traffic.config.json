@@ -1,9 +1,0 @@
-{
-  "globalVar": "__traffic_coverage__",
-  "unmatched": "ignore",
-  "rules": [
-    { "header": "x-dye-color", "priority": 10 },
-    { "header": "x-env", "map": { "canary": "canary", "gray": "gray" }, "priority": 5 },
-    { "query": "dye", "priority": 1 }
-  ]
-}

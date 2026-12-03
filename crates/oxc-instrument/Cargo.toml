@@ -1,0 +1,28 @@
+[package]
+name = "oxc-instrument"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust single-file JS/TS instrumenter and Oxc AST-level instrumentation plugin"
+
+[lib]
+name = "oxc_instrument"
+path = "src/lib.rs"
+
+[dependencies]
+oxc_allocator.workspace = true
+oxc_ast.workspace = true
+oxc_ast_visit.workspace = true
+oxc_parser.workspace = true
+oxc_sourcemap.workspace = true
+oxc_span.workspace = true
+oxc_str.workspace = true
+oxc_syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+string_wizard.workspace = true
+
+[dev-dependencies]
+oxc_codegen.workspace = true
+oxc_semantic.workspace = true
+oxc_transformer.workspace = true

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { buildProject, buildProjectAsync, compile } from '../index.js'
+
+const CLI_PATH = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
 const TS_SOURCE = `import type { Foo } from './types.ts'
 import { helper } from './helper.ts'
@@ -154,6 +157,100 @@ export function compute(x: number): number {
     assert.equal(asyncRes.instrumented.length, 0)
     const asyncApp = readFileSync(path.join(dir, 'out-async/app.js'), 'utf8')
     assert.match(asyncApp, /sourceMappingURL=data:application\/json;charset=utf-8;base64,/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CLI：oxc-instrument-compiler 支持 build / compile / 帮助与错误处理', () => {
+  const versionOut = execFileSync(process.execPath, [CLI_PATH, '--version'], { encoding: 'utf8' })
+  assert.match(versionOut, /^oxc-instrument-compiler \d+\.\d+\.\d+/)
+
+  const helpOut = execFileSync(process.execPath, [CLI_PATH, '--help'], { encoding: 'utf8' })
+  assert.match(helpOut, /build \[options\]/)
+  assert.match(helpOut, /compile <file> \[options\]/)
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'oxc-compiler-cli-'))
+  try {
+    mkdirSync(path.join(dir, 'src'), { recursive: true })
+    writeFileSync(
+      path.join(dir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { target: 'ES2022', module: 'ESNext', sourceMap: true },
+        include: ['src'],
+      }),
+    )
+    const srcFile = path.join(dir, 'src/demo.ts')
+    writeFileSync(srcFile, 'export const double = (n: number): number => (n > 0 ? n * 2 : 0)\n')
+    writeFileSync(path.join(dir, 'src/skip.ts'), 'export const skip = 1\n')
+
+    // 1. build 子命令（带 --instrument-exclude 与 --meta-out）
+    const buildOut = execFileSync(
+      process.execPath,
+      [
+        CLI_PATH,
+        'build',
+        '--cwd',
+        dir,
+        '-o',
+        'dist-cli',
+        '--instrument-exclude',
+        'src/skip.ts',
+        '--meta-out',
+        'dist-cli/meta.json',
+      ],
+      { encoding: 'utf8' },
+    )
+    assert.match(buildOut, /编译 2 个文件（插桩 1）/)
+    assert.ok(existsSync(path.join(dir, 'dist-cli/demo.js')))
+    assert.ok(existsSync(path.join(dir, 'dist-cli/meta.json')))
+    assert.match(readFileSync(path.join(dir, 'dist-cli/demo.js'), 'utf8'), /cov_\w+\.s\[\d+\]\+\+/)
+    assert.doesNotMatch(readFileSync(path.join(dir, 'dist-cli/skip.js'), 'utf8'), /cov_\w+/)
+
+    // 2. 省略 build 子命令时默认走 build
+    execFileSync(
+      process.execPath,
+      [CLI_PATH, '--cwd', dir, '--out-dir', 'dist-plain', '--no-instrument', '--sourcemap', 'none'],
+      { encoding: 'utf8' },
+    )
+    const plainCode = readFileSync(path.join(dir, 'dist-plain/demo.js'), 'utf8')
+    assert.doesNotMatch(plainCode, /cov_\w+/)
+    assert.ok(!existsSync(path.join(dir, 'dist-plain/demo.js.map')))
+
+    // 3. compile 子命令输出到 stdout
+    const stdoutCode = execFileSync(process.execPath, [CLI_PATH, 'compile', srcFile], {
+      encoding: 'utf8',
+    })
+    assert.match(stdoutCode, /cov_\w+\.s\[\d+\]\+\+/)
+    assert.doesNotMatch(stdoutCode, /: number/)
+
+    // 4. compile 子命令写文件、sourcemap 与 meta
+    const outJs = path.join(dir, 'single/demo.js')
+    const outMap = path.join(dir, 'single/demo.js.map')
+    const outMeta = path.join(dir, 'single/demo.meta.json')
+    execFileSync(process.execPath, [
+      CLI_PATH,
+      'compile',
+      srcFile,
+      '-o',
+      outJs,
+      '--map-out',
+      outMap,
+      '--meta-out',
+      outMeta,
+    ])
+    assert.ok(existsSync(outJs))
+    assert.ok(existsSync(outMap))
+    assert.equal(JSON.parse(readFileSync(outMeta, 'utf8')).path, srcFile)
+
+    // 5. 未知子命令与缺参返回非零退出码
+    const unknown = spawnSync(process.execPath, [CLI_PATH, 'unknown'], { encoding: 'utf8' })
+    assert.equal(unknown.status, 1)
+    assert.match(unknown.stderr, /未知子命令：unknown/)
+
+    const missingFile = spawnSync(process.execPath, [CLI_PATH, 'compile'], { encoding: 'utf8' })
+    assert.equal(missingFile.status, 1)
+    assert.match(missingFile.stderr, /缺少输入文件路径/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

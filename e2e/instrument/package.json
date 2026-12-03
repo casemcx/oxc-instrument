@@ -1,0 +1,13 @@
+{
+  "name": "@e2e/instrument",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node dist-cov/index.js",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@oxc-instrument/instrument": "workspace:*"
+  }
+}

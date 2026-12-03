@@ -1,0 +1,5 @@
+{
+  "vipThreshold": 100,
+  "vipDiscount": 0.85,
+  "defaultCurrency": "CNY"
+}

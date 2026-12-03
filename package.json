@@ -13,6 +13,7 @@
     "test": "pnpm test:rust && pnpm test:js",
     "test:rust": "cargo test --workspace",
     "test:js": "pnpm -r test",
+    "test:e2e": "pnpm --filter \"./e2e/*\" test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

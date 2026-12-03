@@ -21,6 +21,18 @@ importers:
         specifier: ~6.0.0
         version: 6.0.3
 
+  e2e/compiler:
+    dependencies:
+      '@oxc-instrument/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
+
+  e2e/instrument:
+    dependencies:
+      '@oxc-instrument/instrument':
+        specifier: workspace:*
+        version: link:../../packages/instrument
+
   packages/compiler: {}
 
   packages/instrument: {}

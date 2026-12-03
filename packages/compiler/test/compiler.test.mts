@@ -162,13 +162,14 @@ export function compute(x: number): number {
   }
 })
 
-test('CLI：oxc-instrument-compiler 支持 build / compile / 帮助与错误处理', () => {
+test('CLI：oxc-instrument-compiler 支持 build / compile / instrument / 帮助与错误处理', () => {
   const versionOut = execFileSync(process.execPath, [CLI_PATH, '--version'], { encoding: 'utf8' })
   assert.match(versionOut, /^oxc-instrument-compiler \d+\.\d+\.\d+/)
 
   const helpOut = execFileSync(process.execPath, [CLI_PATH, '--help'], { encoding: 'utf8' })
-  assert.match(helpOut, /build \[options\]/)
-  assert.match(helpOut, /compile <file> \[options\]/)
+  assert.match(helpOut, /\bbuild\b/)
+  assert.match(helpOut, /\binstrument\b/)
+  assert.match(helpOut, /\bcompile\b/)
 
   const dir = mkdtempSync(path.join(tmpdir(), 'oxc-compiler-cli-'))
   try {
@@ -243,14 +244,21 @@ test('CLI：oxc-instrument-compiler 支持 build / compile / 帮助与错误处�
     assert.ok(existsSync(outMap))
     assert.equal(JSON.parse(readFileSync(outMeta, 'utf8')).path, srcFile)
 
-    // 5. 未知子命令与缺参返回非零退出码
+    // 5. instrument 子命令单文件源码级插桩（保留 TS 类型）
+    const insOut = execFileSync(process.execPath, [CLI_PATH, 'instrument', srcFile], {
+      encoding: 'utf8',
+    })
+    assert.match(insOut, /cov_\w+\.s\[\d+\]\+\+/)
+    assert.match(insOut, /: number/)
+
+    // 6. 未知子命令与缺参返回非零退出码
     const unknown = spawnSync(process.execPath, [CLI_PATH, 'unknown'], { encoding: 'utf8' })
-    assert.equal(unknown.status, 1)
-    assert.match(unknown.stderr, /未知子命令：unknown/)
+    assert.notEqual(unknown.status, 0)
+    assert.match(unknown.stderr, /unrecognized subcommand 'unknown'/)
 
     const missingFile = spawnSync(process.execPath, [CLI_PATH, 'compile'], { encoding: 'utf8' })
-    assert.equal(missingFile.status, 1)
-    assert.match(missingFile.stderr, /缺少输入文件路径/)
+    assert.notEqual(missingFile.status, 0)
+    assert.match(missingFile.stderr, /<FILE>/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

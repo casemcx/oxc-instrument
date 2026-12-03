@@ -5,6 +5,8 @@
 //!
 //! 启用 `project` 特性时额外提供纯 Rust `tsconfig.json` 解析、路径别名改写与 `rayon` 多核并行项目构建。
 
+#[cfg(feature = "cli")]
+pub mod cli;
 pub mod compile;
 #[cfg(feature = "project")]
 pub mod project;

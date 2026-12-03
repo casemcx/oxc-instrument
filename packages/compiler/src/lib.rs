@@ -266,3 +266,9 @@ pub fn build_project_async(
     let options = to_project_options(options)?;
     Ok(AsyncTask::new(BuildProjectTask { options }))
 }
+
+/// 运行内置 Rust CLI（参数格式与 `process.argv` 一致，首项为程序名）
+#[napi]
+pub fn run_cli(args: Vec<String>) -> i32 {
+    compiler::cli::run_cli(args)
+}

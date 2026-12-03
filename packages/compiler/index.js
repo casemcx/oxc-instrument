@@ -838,3 +838,4 @@ module.exports = nativeBinding
 module.exports.buildProject = nativeBinding.buildProject
 module.exports.buildProjectAsync = nativeBinding.buildProjectAsync
 module.exports.compile = nativeBinding.compile
+module.exports.runCli = nativeBinding.runCli

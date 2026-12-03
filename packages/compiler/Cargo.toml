@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 napi.workspace = true
 napi-derive.workspace = true
 oxc-instrument.workspace = true
-oxc-instrument-compiler = { workspace = true, features = ["project"] }
+oxc-instrument-compiler = { workspace = true, features = ["project", "cli"] }
 
 [build-dependencies]
 napi-build.workspace = true

@@ -129,3 +129,6 @@ export interface ProjectBuildResult {
   warnings: Array<string>
   errors: Array<BuildError>
 }
+
+/** 运行内置 Rust CLI（参数格式与 `process.argv` 一致，首项为程序名） */
+export declare function runCli(args: Array<string>): number

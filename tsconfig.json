@@ -4,6 +4,7 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "rootDir": "lib",
+    "rootDirs": ["lib", "dist"],
     "outDir": "dist",
     "declaration": true,
     "strict": true,

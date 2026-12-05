@@ -4,9 +4,31 @@
   "cpu": [
     "x64"
   ],
-  "main": "instrument.linux-x64-gnu.node",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./instrument": {
+      "types": "./dist/instrument.d.ts",
+      "default": "./dist/instrument.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler.d.ts",
+      "default": "./dist/compiler.js"
+    },
+    "./native": "./bin/instrument.node",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "oxc-instrument": "dist/cli.js",
+    "oxc-instrument-compiler": "dist/cli.js"
+  },
   "files": [
-    "instrument.linux-x64-gnu.node"
+    "bin",
+    "dist"
   ],
   "description": "基于 Oxc + napi-rs 原生扩展的 JS/TS 覆盖率插桩与编译工具（单文件 JIT 插桩、单次解析编译插桩、rayon 多核并行项目构建）",
   "engines": {

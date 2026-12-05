@@ -20,6 +20,22 @@ importers:
       typescript:
         specifier: ~6.0.0
         version: 6.0.3
+    optionalDependencies:
+      '@oxc/instrument-darwin-arm64':
+        specifier: workspace:*
+        version: link:npm/darwin-arm64
+      '@oxc/instrument-darwin-x64':
+        specifier: workspace:*
+        version: link:npm/darwin-x64
+      '@oxc/instrument-linux-arm64-gnu':
+        specifier: workspace:*
+        version: link:npm/linux-arm64-gnu
+      '@oxc/instrument-linux-x64-gnu':
+        specifier: workspace:*
+        version: link:npm/linux-x64-gnu
+      '@oxc/instrument-win32-x64-msvc':
+        specifier: workspace:*
+        version: link:npm/win32-x64-msvc
 
   e2e/compiler:
     dependencies:
@@ -32,6 +48,16 @@ importers:
       '@oxc/instrument':
         specifier: workspace:*
         version: link:../..
+
+  npm/darwin-arm64: {}
+
+  npm/darwin-x64: {}
+
+  npm/linux-arm64-gnu: {}
+
+  npm/linux-x64-gnu: {}
+
+  npm/win32-x64-msvc: {}
 
 packages:
 

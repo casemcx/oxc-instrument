@@ -1,12 +1,11 @@
 node_modules/
 dist/
+bin/
 dist-cov/
 target/
 pnpm-lock.yaml
 bun.lock
 *.wasm
+*.node
 # packages/test 使用 biome 格式化
 packages/test/
-# napi build 自动生成
-binding.js
-binding.d.ts

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * 多平台原生容器分步发布脚本（适配 5 台原生机器/容器方案 A）：
+ * 多平台原生容器分步发布脚本：
  *
- * 1. 各平台容器内编译完后发布本平台子包：
- *    node scripts/publish.mjs platform [--dry-run] [--tag <tag>] [--registry <url>]
+ * 1. 各平台容器内编译完后发布本平台子包（同步 bin/<binary>.node 与 dist/ 到 npm/<platform>/）：
+ *    node scripts/publish.mjs platform [--platform <name>] [--dry-run] [--tag <tag>] [--registry <url>]
  *
- * 2. 5 个平台子包全部发布完成后，在任意机器发布主包（自动注入 optionalDependencies）：
+ * 2. 所有平台子包发布完成后，在任意机器发布主包（将 optionalDependencies 版本替换为实际发布版本）：
  *    node scripts/publish.mjs main [--dry-run] [--tag <tag>] [--registry <url>]
  *
  * 3. 统一升级版本号（同步更新 Cargo.toml、主包 package.json 与所有平台子包）：
@@ -13,19 +13,59 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PACKAGES = [ROOT]
+const REQUIRED_DIST_FILES = [
+  'dist/binding.js',
+  'dist/binding.d.ts',
+  'dist/native.d.ts',
+  'dist/index.js',
+  'dist/cli.js',
+]
 
 const [, , cmd, ...rest] = process.argv
+
+function isMusl() {
+  if (process.platform !== 'linux') return false
+  try {
+    return readFileSync('/usr/bin/ldd', 'utf8').includes('musl')
+  } catch {
+    return false
+  }
+}
+
+function detectHostPlatform() {
+  const { platform, arch } = process
+  if (platform === 'darwin') {
+    if (arch === 'arm64' || arch === 'x64') return `darwin-${arch}`
+  } else if (platform === 'linux') {
+    const libc = isMusl() ? 'musl' : 'gnu'
+    if (arch === 'x64' || arch === 'arm64') return `linux-${arch}-${libc}`
+  } else if (platform === 'win32') {
+    if (arch === 'x64' || arch === 'arm64' || arch === 'ia32') return `win32-${arch}-msvc`
+  }
+  throw new Error(`无法识别当前平台：${platform}-${arch}，请通过 --platform 显式指定`)
+}
 
 function parseFlags(args) {
   let dryRun = false
   let tag
   let registry
+  let platform
   const requireValue = (flag, val) => {
     if (!val || val.startsWith('--')) {
       throw new Error(`参数 ${flag} 缺少取值`)
@@ -34,7 +74,9 @@ function parseFlags(args) {
   }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
-    if (arg === '--dry-run') {
+    if (arg === '--') {
+      continue
+    } else if (arg === '--dry-run') {
       dryRun = true
     } else if (arg === '--tag') {
       tag = requireValue('--tag', args[++i])
@@ -44,11 +86,15 @@ function parseFlags(args) {
       registry = requireValue('--registry', args[++i])
     } else if (arg.startsWith('--registry=')) {
       registry = requireValue('--registry', arg.slice('--registry='.length))
+    } else if (arg === '--platform') {
+      platform = requireValue('--platform', args[++i])
+    } else if (arg.startsWith('--platform=')) {
+      platform = requireValue('--platform', arg.slice('--platform='.length))
     } else {
       throw new Error(`未知参数：${arg}`)
     }
   }
-  return { dryRun, tag, registry }
+  return { dryRun, tag, registry, platform }
 }
 
 function readJson(file) {
@@ -57,6 +103,14 @@ function readJson(file) {
 
 function writeJson(file, data) {
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+}
+
+function assertDistReady(pkgDir) {
+  for (const file of REQUIRED_DIST_FILES) {
+    if (!existsSync(path.join(pkgDir, file))) {
+      throw new Error(`缺少 ${path.join(pkgDir, file)}，请先运行 pnpm build`)
+    }
+  }
 }
 
 function npmPublish(cwd, { dryRun, tag, registry }) {
@@ -71,7 +125,7 @@ function npmPublish(cwd, { dryRun, tag, registry }) {
   execFileSync(npmCmd, args, { cwd, stdio: 'inherit', shell: isWin })
 }
 
-/** 步骤 1：在当前平台容器内，将本机编出的 *.node 归档进对应 npm/<platform>/ 并只发本平台子包 */
+/** 步骤 1：在当前平台容器内，将 bin/<binary>.node 与 dist/ 同步进 npm/<platform>/ 并发布该平台子包 */
 function publishPlatform(flags) {
   let published = 0
   for (const pkgDir of PACKAGES) {
@@ -80,44 +134,65 @@ function publishPlatform(flags) {
     if (!binaryName) {
       throw new Error(`${pkgDir}/package.json 缺少 napi.binaryName`)
     }
+    assertDistReady(pkgDir)
 
-    const prefix = `${binaryName}.`
-    const nodeFiles = readdirSync(pkgDir).filter((f) => f.startsWith(prefix) && f.endsWith('.node'))
-    if (nodeFiles.length === 0) {
-      throw new Error(`${pkgDir} 未找到 ${binaryName}.<platform>.node，请先执行 pnpm build`)
+    const platform = flags.platform ?? detectHostPlatform()
+    const subDir = path.join(pkgDir, 'npm', platform)
+    const subPkgPath = path.join(subDir, 'package.json')
+    if (!existsSync(subPkgPath)) {
+      throw new Error(`未找到平台子包目录：${subDir}，请确认 npm/${platform} 存在`)
     }
 
-    for (const nodeFile of nodeFiles) {
-      const platform = nodeFile.slice(prefix.length, -'.node'.length)
-      const subDir = path.join(pkgDir, 'npm', platform)
-      const subPkgPath = path.join(subDir, 'package.json')
-      if (!existsSync(subPkgPath)) {
-        throw new Error(`未找到平台子包目录：${subDir}，请确认 napi.targets 已包含该平台`)
+    const nodeFileName = `${binaryName}.node`
+    const srcNode = path.join(pkgDir, 'bin', nodeFileName)
+    const destBinDir = path.join(subDir, 'bin')
+    const destNode = path.join(destBinDir, nodeFileName)
+    const hadDestNode = existsSync(destNode)
+
+    if (!existsSync(srcNode) && !hadDestNode) {
+      throw new Error(`未找到 ${srcNode} 或 ${destNode}，请先执行 pnpm build`)
+    }
+
+    const srcDist = path.join(pkgDir, 'dist')
+    const destDist = path.join(subDir, 'dist')
+    const hadDestDist = existsSync(destDist)
+
+    const rawSubPkg = readFileSync(subPkgPath, 'utf8')
+    try {
+      const subPkg = JSON.parse(rawSubPkg)
+      subPkg.version = mainPkg.version
+      writeJson(subPkgPath, subPkg)
+
+      if (existsSync(srcNode)) {
+        mkdirSync(destBinDir, { recursive: true })
+        copyFileSync(srcNode, destNode)
       }
 
-      const rawSubPkg = readFileSync(subPkgPath, 'utf8')
-      const destNode = path.join(subDir, nodeFile)
-      try {
-        // 同步主包版本号并拷贝 .node 到子包目录
-        const subPkg = JSON.parse(rawSubPkg)
-        subPkg.version = mainPkg.version
-        writeJson(subPkgPath, subPkg)
-        copyFileSync(path.join(pkgDir, nodeFile), destNode)
+      rmSync(destDist, { recursive: true, force: true })
+      cpSync(srcDist, destDist, { recursive: true })
+      const subCli = path.join(destDist, 'cli.js')
+      if (process.platform !== 'win32' && existsSync(subCli)) {
+        chmodSync(subCli, 0o755)
+      }
 
-        npmPublish(subDir, flags)
-        published++
-      } finally {
-        if (flags.dryRun) {
+      npmPublish(subDir, flags)
+      published++
+    } finally {
+      if (flags.dryRun) {
+        if (!hadDestNode) {
           rmSync(destNode, { force: true })
-          writeFileSync(subPkgPath, rawSubPkg)
         }
+        if (!hadDestDist) {
+          rmSync(destDist, { recursive: true, force: true })
+        }
+        writeFileSync(subPkgPath, rawSubPkg)
       }
     }
   }
   console.log(`\n完成：共${flags.dryRun ? '预演' : '发布'} ${published} 个平台子包`)
 }
 
-/** 步骤 2：所有平台子包发布完成后，自动注入 optionalDependencies 并发布主包 */
+/** 步骤 2：所有平台子包发布完成后，注入精确 optionalDependencies 版本号并发布主包 */
 function publishMain(flags) {
   for (const pkgDir of PACKAGES) {
     const pkgPath = path.join(pkgDir, 'package.json')
@@ -126,13 +201,9 @@ function publishMain(flags) {
     const npmRoot = path.join(pkgDir, 'npm')
 
     if (!existsSync(npmRoot)) {
-      throw new Error(`缺少 ${npmRoot}，请先运行 pnpm create-npm-dirs`)
+      throw new Error(`缺少 ${npmRoot}`)
     }
-    for (const file of ['binding.js', 'binding.d.ts', 'dist/index.js', 'dist/cli.js']) {
-      if (!existsSync(path.join(pkgDir, file))) {
-        throw new Error(`缺少 ${path.join(pkgDir, file)}，请先运行 pnpm build`)
-      }
-    }
+    assertDistReady(pkgDir)
 
     const optionalDependencies = {}
     const platforms = readdirSync(npmRoot, { withFileTypes: true })
@@ -152,7 +223,7 @@ function publishMain(flags) {
       writeJson(pkgPath, mainPkg)
       npmPublish(pkgDir, flags)
     } finally {
-      // 还原工作区 package.json，避免本地 pnpm install 在发版前拉取未发布子包
+      // 还原工作区 package.json 中的 workspace:* 引用
       writeFileSync(pkgPath, rawOriginal)
     }
   }
@@ -165,7 +236,6 @@ function bumpVersion(nextVersion) {
     throw new Error('请传入合法语义化版本号，例如：pnpm release:version 0.2.0')
   }
 
-  // 1. 根目录 Cargo.toml [workspace.package]
   const cargoPath = path.join(ROOT, 'Cargo.toml')
   const cargoToml = readFileSync(cargoPath, 'utf8')
   const updatedCargo = cargoToml.replace(
@@ -174,7 +244,6 @@ function bumpVersion(nextVersion) {
   )
   writeFileSync(cargoPath, updatedCargo)
 
-  // 2. 主包与所有平台子包 package.json
   for (const pkgDir of PACKAGES) {
     const pkgPath = path.join(pkgDir, 'package.json')
     const pkg = readJson(pkgPath)
@@ -208,7 +277,7 @@ switch (cmd) {
     break
   default:
     console.log(`用法：
-  pnpm release:platform [-- --dry-run] [-- --tag next] [-- --registry <url>]
+  pnpm release:platform [-- --platform darwin-arm64] [-- --dry-run] [-- --tag next] [-- --registry <url>]
   pnpm release:main     [-- --dry-run] [-- --tag next] [-- --registry <url>]
   pnpm release:version  <x.y.z>`)
     process.exit(cmd ? 1 : 0)

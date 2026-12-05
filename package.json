@@ -20,14 +20,19 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "oxc-instrument": "./dist/cli.js",
-    "oxc-instrument-compiler": "./dist/cli.js"
+    "oxc-instrument": "dist/cli.js",
+    "oxc-instrument-compiler": "dist/cli.js"
   },
   "files": [
-    "binding.js",
-    "binding.d.ts",
     "dist"
   ],
+  "optionalDependencies": {
+    "@oxc/instrument-darwin-arm64": "workspace:*",
+    "@oxc/instrument-darwin-x64": "workspace:*",
+    "@oxc/instrument-linux-arm64-gnu": "workspace:*",
+    "@oxc/instrument-linux-x64-gnu": "workspace:*",
+    "@oxc/instrument-win32-x64-msvc": "workspace:*"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -47,14 +52,10 @@
   },
   "scripts": {
     "build": "pnpm build:napi && pnpm build:ts",
-    "build:napi": "napi build --platform --release --js binding.js --dts binding.d.ts",
-    "build:debug": "napi build --platform --js binding.js --dts binding.d.ts && pnpm build:ts",
-    "build:ts": "tsc -p tsconfig.json",
+    "build:napi": "node scripts/build-native.mjs --release",
+    "build:debug": "node scripts/build-native.mjs && pnpm build:ts",
+    "build:ts": "tsc -p tsconfig.json && node scripts/sync-dist.mjs",
     "type-check": "tsc -p tsconfig.json --noEmit",
-    "create-npm-dirs": "napi create-npm-dirs",
-    "artifacts": "napi artifacts",
-    "version": "napi version",
-    "prepublish:napi": "napi prepublish -t npm",
     "release:platform": "node scripts/publish.mjs platform",
     "release:main": "node scripts/publish.mjs main",
     "release:version": "node scripts/publish.mjs version",

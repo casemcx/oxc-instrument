@@ -947,16 +947,6 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "oxc-instrument",
-]
-
-[[package]]
-name = "oxc_instrument_compiler_binding"
-version = "0.1.0"
-dependencies = [
- "napi",
- "napi-build",
- "napi-derive",
- "oxc-instrument",
  "oxc-instrument-compiler",
 ]
 

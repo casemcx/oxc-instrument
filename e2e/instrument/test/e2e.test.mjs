@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { instrument } from '@oxc-instrument/instrument'
+import { instrument } from '@oxc/instrument'
 import { instrumentSingleFile, sourceFile } from '../scripts/build.mjs'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))

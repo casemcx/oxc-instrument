@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { instrument } from '@oxc-instrument/instrument'
+import { instrument } from '@oxc/instrument'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
 export const sourceFile = path.join(projectRoot, 'src/index.js')

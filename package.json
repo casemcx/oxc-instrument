@@ -1,18 +1,66 @@
 {
-  "name": "oxc-instrument",
-  "private": true,
-  "type": "module",
+  "name": "@oxc/instrument",
+  "version": "0.1.0",
+  "description": "基于 Oxc + napi-rs 原生扩展的 JS/TS 覆盖率插桩与编译工具（单文件 JIT 插桩、单次解析编译插桩、rayon 多核并行项目构建）",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./instrument": {
+      "types": "./dist/instrument.d.ts",
+      "default": "./dist/instrument.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler.d.ts",
+      "default": "./dist/compiler.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "oxc-instrument": "./dist/cli.js",
+    "oxc-instrument-compiler": "./dist/cli.js"
+  },
+  "files": [
+    "binding.js",
+    "binding.d.ts",
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "napi": {
+    "binaryName": "instrument",
+    "packageName": "@oxc/instrument",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc"
+    ]
+  },
   "scripts": {
-    "build": "pnpm -r build",
-    "build:debug": "pnpm -r build:debug",
-    "create-npm-dirs": "pnpm -r create-npm-dirs",
-    "artifacts": "pnpm -r artifacts",
+    "build": "pnpm build:napi && pnpm build:ts",
+    "build:napi": "napi build --platform --release --js binding.js --dts binding.d.ts",
+    "build:debug": "napi build --platform --js binding.js --dts binding.d.ts && pnpm build:ts",
+    "build:ts": "tsc -p tsconfig.json",
+    "type-check": "tsc -p tsconfig.json --noEmit",
+    "create-npm-dirs": "napi create-npm-dirs",
+    "artifacts": "napi artifacts",
+    "version": "napi version",
+    "prepublish:napi": "napi prepublish -t npm",
     "release:platform": "node scripts/publish.mjs platform",
     "release:main": "node scripts/publish.mjs main",
     "release:version": "node scripts/publish.mjs version",
     "test": "pnpm test:rust && pnpm test:js",
     "test:rust": "cargo test --workspace",
-    "test:js": "pnpm -r test",
+    "test:js": "pnpm build:ts && node --test \"test/**/*.test.mts\"",
     "test:e2e": "pnpm --filter \"./e2e/*\" test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

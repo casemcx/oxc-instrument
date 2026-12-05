@@ -8,6 +8,6 @@
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
-    "@oxc-instrument/instrument": "workspace:*"
+    "@oxc/instrument": "workspace:*"
   }
 }

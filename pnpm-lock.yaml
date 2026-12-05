@@ -23,19 +23,15 @@ importers:
 
   e2e/compiler:
     dependencies:
-      '@oxc-instrument/compiler':
+      '@oxc/instrument':
         specifier: workspace:*
-        version: link:../../packages/compiler
+        version: link:../..
 
   e2e/instrument:
     dependencies:
-      '@oxc-instrument/instrument':
+      '@oxc/instrument':
         specifier: workspace:*
-        version: link:../../packages/instrument
-
-  packages/compiler: {}
-
-  packages/instrument: {}
+        version: link:../..
 
 packages:
 

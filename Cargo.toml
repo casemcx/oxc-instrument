@@ -3,14 +3,32 @@ resolver = "2"
 members = [
     "crates/oxc-instrument",
     "crates/oxc-instrument-compiler",
-    "packages/instrument",
-    "packages/compiler",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+
+[package]
+name = "oxc_instrument_binding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "oxc_instrument_binding"
+crate-type = ["cdylib"]
+
+[dependencies]
+napi.workspace = true
+napi-derive.workspace = true
+oxc-instrument.workspace = true
+oxc-instrument-compiler = { workspace = true, features = ["project", "cli"] }
+
+[build-dependencies]
+napi-build.workspace = true
 
 [workspace.dependencies]
 base64 = "0.22.1"

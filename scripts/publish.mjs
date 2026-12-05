@@ -13,19 +13,12 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import {
-  copyFileSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const PACKAGES = ['packages/instrument', 'packages/compiler'].map((p) => path.join(ROOT, p))
+const PACKAGES = [ROOT]
 
 const [, , cmd, ...rest] = process.argv
 
@@ -73,7 +66,7 @@ function npmPublish(cwd, { dryRun, tag, registry }) {
   if (tag) args.push('--tag', tag)
   if (registry) args.push('--registry', registry)
   if (dryRun) args.push('--dry-run')
-  console.log(`\n> (${path.relative(ROOT, cwd)}) ${npmCmd} ${args.join(' ')}`)
+  console.log(`\n> (${path.relative(ROOT, cwd) || '.'}) ${npmCmd} ${args.join(' ')}`)
   // Node.js v18.20.2+ / v20.12.2+ / v22+（CVE-2024-27980）要求 Windows 执行 `.cmd` 时启用 shell
   execFileSync(npmCmd, args, { cwd, stdio: 'inherit', shell: isWin })
 }
@@ -135,7 +128,7 @@ function publishMain(flags) {
     if (!existsSync(npmRoot)) {
       throw new Error(`缺少 ${npmRoot}，请先运行 pnpm create-npm-dirs`)
     }
-    for (const file of ['index.js', 'index.d.ts']) {
+    for (const file of ['binding.js', 'binding.d.ts', 'dist/index.js', 'dist/cli.js']) {
       if (!existsSync(path.join(pkgDir, file))) {
         throw new Error(`缺少 ${path.join(pkgDir, file)}，请先运行 pnpm build`)
       }

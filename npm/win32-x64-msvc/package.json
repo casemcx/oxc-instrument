@@ -1,0 +1,21 @@
+{
+  "name": "@oxc/instrument-win32-x64-msvc",
+  "version": "0.1.0",
+  "cpu": [
+    "x64"
+  ],
+  "main": "instrument.win32-x64-msvc.node",
+  "files": [
+    "instrument.win32-x64-msvc.node"
+  ],
+  "description": "基于 Oxc + napi-rs 原生扩展的 JS/TS 覆盖率插桩与编译工具（单文件 JIT 插桩、单次解析编译插桩、rayon 多核并行项目构建）",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "os": [
+    "win32"
+  ]
+}

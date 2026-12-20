@@ -1,0 +1,67 @@
+# Linux 平台子包的构建与发布（darwin 平台在 macOS 宿主机本地构建，见 README「发布」章节）
+#
+#   docker compose run --rm build-linux     # 编译 linux-x64-gnu + linux-arm64-gnu，产物写入 npm/<platform>/bin
+#   docker compose run --rm publish-linux   # 发布两个 Linux 平台子包
+#   docker compose run --rm publish-main    # 所有子包发布后，发布主包
+#
+# 发布参数（NPM_TOKEN / NPM_REGISTRY / NPM_TAG / RELEASE_PLATFORMS）从 .env 读取，参见 .env.example；
+# 预演可追加参数：docker compose run --rm publish-linux --dry-run
+
+x-release: &release
+  build:
+    context: ./docker
+  image: oxc-instrument-release:local
+  working_dir: /workspace
+  environment:
+    NPM_TOKEN: ${NPM_TOKEN:-}
+    NPM_REGISTRY: ${NPM_REGISTRY:-}
+    NPM_TAG: ${NPM_TAG:-}
+    RELEASE_PLATFORMS: ${RELEASE_PLATFORMS:-darwin-arm64,darwin-x64,linux-x64-gnu,linux-arm64-gnu}
+    # release 启用 fat LTO + codegen-units=1，链接阶段内存占用高；
+    # Docker VM 内存较小（< 6GB）时调低并发以避免 OOM（进程被 SIGKILL）
+    CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-2}
+  volumes:
+    - .:/workspace
+    # 以下目录使用容器专用卷，避免与 macOS 宿主机的依赖 / 编译缓存互相覆盖
+    - node_modules:/workspace/node_modules
+    - cargo-target:/workspace/target
+    - cargo-registry:/usr/local/cargo/registry
+    - cargo-git:/usr/local/cargo/git
+    - pnpm-store:/pnpm
+
+services:
+  build-linux:
+    <<: *release
+    command:
+      - sh
+      - -c
+      - >-
+        node scripts/build-native.mjs --release --use-napi-cross
+        --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu
+        && pnpm build:ts
+
+  publish-linux:
+    <<: *release
+    entrypoint:
+      - oxc-entrypoint
+      - node
+      - scripts/publish.mjs
+      - platform
+      - --platform
+      - linux-x64-gnu,linux-arm64-gnu
+
+  publish-main:
+    <<: *release
+    entrypoint:
+      - oxc-entrypoint
+      - sh
+      - -c
+      - 'exec node scripts/publish.mjs main --platforms "$$RELEASE_PLATFORMS" "$$@"'
+      - publish-main
+
+volumes:
+  node_modules:
+  cargo-target:
+  cargo-registry:
+  cargo-git:
+  pnpm-store:

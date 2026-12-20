@@ -591,3 +591,36 @@ const coverage = await page.evaluate(() => window.__traffic_coverage__['red'])
    - 是的，编译输出为标准 ESM（`.js` / `.mjs`）。遇到 `.cts` / `.cjs` 文件会跳过并输出告警。
 4. **为什么模块顶层代码会记到 `default`（或在 `ignore` 模式下不计入）？**
    - 模块首次 `import` 时还没有进入任何请求上下文，顶层初始化语句无法命中请求级染色条件；后续进入业务请求后，函数、分支与语句的执行都会按请求上下文中的染色条件精确分桶。
+
+---
+
+## 七、发布
+
+平台子包按构建环境拆分：**darwin 在 macOS 宿主机本地构建，Linux（glibc）在 docker-compose 容器内构建**，最后统一发布主包（暂不发布 win32）。
+
+### 1. 准备
+
+```bash
+cp .env.example .env             # 填写 NPM_TOKEN，按需填写 NPM_REGISTRY / NPM_TAG
+rustup target add x86_64-apple-darwin   # Apple Silicon 上交叉编译 darwin-x64
+```
+
+Docker Desktop 建议分配 **6GB+ 内存**；内存较小时在 `.env` 中设置 `CARGO_BUILD_JOBS=1`，避免 LTO 链接阶段 OOM。
+
+### 2. 发布流程
+
+```bash
+pnpm release:version 0.2.0       # 统一更新 Cargo.toml、主包与所有平台子包版本号
+
+pnpm build:darwin                # 本地编译 darwin-arm64 + darwin-x64
+pnpm build:linux                 # 容器内编译 linux-x64-gnu + linux-arm64-gnu（glibc 2.17 交叉工具链）
+
+pnpm release:darwin              # 本地发布 2 个 darwin 子包（使用本机 npm 登录态）
+pnpm release:linux               # 容器内发布 2 个 Linux 子包（使用 .env 中的 NPM_TOKEN）
+docker compose run --rm publish-main   # 校验子包均已发布后发布主包
+```
+
+- 先预演：在命令后追加 `--dry-run`，如 `pnpm release:darwin --dry-run`、`docker compose run --rm publish-linux --dry-run`。
+- 主包 `optionalDependencies` 只包含 `RELEASE_PLATFORMS` 中的平台；发布前会用 `npm view` 校验这些子包的当前版本已存在，未发布则中止（`--skip-check` 可跳过）。
+- 主包也可在本地发布：`pnpm release:main --platforms darwin-arm64,darwin-x64,linux-x64-gnu,linux-arm64-gnu`。
+- 发布顺序必须是 **子包 → 主包**；npm 同一版本号不可重复发布，失败后需从未成功的步骤继续。

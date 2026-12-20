@@ -1,3 +1,6 @@
 packages:
   - 'npm/*'
   - 'e2e/*'
+  - 'packages/*'
+  - 'packages/prev-build/e2e/app/server'
+  - 'packages/prev-build/e2e/apps/*'

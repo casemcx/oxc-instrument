@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import {
@@ -53,6 +53,10 @@ async function runWithPrevSh(workDir, projectDir, buildCmd, extraEnv = {}) {
 test('P0: 普通 tsc（默认未开启 sourcemap）自动注入 sourcemap 并写入 files.json', async () => {
   const dist = path.join(paths.nodejs, 'dist')
   cleanPaths([dist])
+  // 独立 test.sh 可能已在应用内留下清单；大仓编译不应创建或改写它。
+  const localManifest = manifestPathOf(paths.nodejs)
+  const localState = () => statSync(localManifest, { bigint: true, throwIfNoEntry: false })
+  const before = localState()
 
   await withTempWorkdir(async (workDir) => {
     const res = await runWithPrevSh(workDir, paths.nodejs, shellQuote(tscBin))
@@ -64,7 +68,7 @@ test('P0: 普通 tsc（默认未开启 sourcemap）自动注入 sourcemap 并写
     const outJs = path.join(dist, 'index.js')
     assertExternalSourceMap(outJs)
     assertManifestEquals(readManifest(res.manifestPath), [outJs], res.manifestPath)
-    assert.ok(!existsSync(path.join(paths.nodejs, '.fcov/nodejs/files.json')), '不应写偏到子目录')
+    assert.deepEqual(localState(), before, '不应写偏到子目录')
   })
 })
 

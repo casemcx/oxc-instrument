@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test --test-concurrency=1 \"e2e/test/**/*.test.mjs\"",
+    "test:e2e": "node --test --test-concurrency=1 \"e2e/test/**/*.test.mjs\"",
+    "test:baseline": "node --test --test-concurrency=1 e2e/test/baseline.test.mjs",
+    "test:servers": "node --test \"e2e/nodejs/test/*.test.mjs\" \"e2e/app/server/test/*.test.mjs\" \"e2e/apps/*/test/*.test.mjs\""
   },
   "keywords": [],
   "author": "",

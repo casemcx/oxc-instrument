@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.middle.json",
+  "compilerOptions": {
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}

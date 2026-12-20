@@ -1,0 +1,9 @@
+{
+  "name": "@prev-build-e2e/references",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean"
+  }
+}

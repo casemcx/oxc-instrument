@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./tsconfig.mixed.tsbuildinfo"
+  },
+  "references": [
+    { "path": "../shared/tsconfig.inline.json" }
+  ]
+}

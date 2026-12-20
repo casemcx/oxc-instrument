@@ -1,0 +1,7 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./shared/tsconfig.inline.json" },
+    { "path": "./server/tsconfig.mixed.json" }
+  ]
+}

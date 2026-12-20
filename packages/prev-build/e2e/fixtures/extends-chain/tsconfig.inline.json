@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.middle.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist-inline",
+    "inlineSourceMap": true
+  },
+  "include": ["src"]
+}

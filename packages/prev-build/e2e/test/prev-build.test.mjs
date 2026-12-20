@@ -59,6 +59,7 @@ test('P0: 普通 tsc（默认未开启 sourcemap）自动注入 sourcemap 并写
     assert.equal(res.code, 0, res.stderr || res.stdout)
     assert.equal(res.env.FCOV_FILES_MANIFEST, res.manifestPath)
     assert.equal(countHookRequires(res.env.NODE_OPTIONS), 1)
+    assert.doesNotMatch(res.stdout, /^TSFILE:/m, '不应向业务日志输出额外的产物列表')
 
     const outJs = path.join(dist, 'index.js')
     assertExternalSourceMap(outJs)
@@ -436,6 +437,7 @@ test('P1: --sourceMap false 不被覆盖，--help、--showConfig、-b --dry 不�
     const res = await runWithPrevSh(workDir, paths.nodejs, `${shellQuote(tscBin)} --sourceMap false`)
     assert.equal(res.code, 0, res.stderr || res.stdout)
     assertNoSourceMap(path.join(dist, 'index.js'))
+    assertNoManifest(res.manifestPath)
   })
 
   await withTempWorkdir(async (workDir) => {
@@ -462,6 +464,24 @@ test('P1: --sourceMap false 不被覆盖，--help、--showConfig、-b --dry 不�
     assertNoManifest(res.manifestPath)
     assert.ok(!existsSync(path.join(sharedDist, 'index.js')))
     assert.ok(!existsSync(path.join(serverDist, 'index.js')))
+  })
+})
+
+test('P1: 中文和空格路径下保留业务显式要求的 --listEmittedFiles 输出', async () => {
+  await withTempWorkdir(async (dir) => {
+    const root = path.join(dir, '构建 目录')
+    mkdirSync(root)
+    const dist = path.join(root, '输出 目录')
+    const res = await runWithPrevSh(
+      root,
+      paths.nodejs,
+      `${shellQuote(tscBin)} --listEmittedFiles --outDir ${shellQuote(dist)}`,
+    )
+    assert.equal(res.code, 0, res.stderr || res.stdout)
+    const js = path.join(dist, 'index.js')
+    assert.ok(res.stdout.includes(`TSFILE: ${js}`))
+    assertExternalSourceMap(js)
+    assertManifestEquals(readManifest(res.manifestPath), [js], res.manifestPath)
   })
 })
 

@@ -1,16 +1,28 @@
 {
   "name": "prev-build",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "FCov 构建前预加载：为 tsc 和 vue-tsc 生成源码映射并汇总编译产物",
+  "main": "dist/build-hooks.cjs",
+  "files": [
+    "prev.sh",
+    "dist"
+  ],
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"e2e/test/**/*.test.mjs\"",
-    "test:e2e": "node --test --test-concurrency=1 \"e2e/test/**/*.test.mjs\"",
+    "build": "rslib build",
+    "type-check": "tsc --noEmit",
+    "prepack": "pnpm run build",
+    "test": "pnpm run test:e2e",
+    "test:e2e": "pnpm run build && node --test --test-concurrency=1 \"e2e/test/**/*.test.mjs\"",
     "test:baseline": "node --test --test-concurrency=1 e2e/test/baseline.test.mjs",
     "test:servers": "node --test \"e2e/nodejs/test/*.test.mjs\" \"e2e/app/server/test/*.test.mjs\" \"e2e/apps/*/test/*.test.mjs\""
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "packageManager": "pnpm@10.14.0"
+  "packageManager": "pnpm@10.14.0",
+  "devDependencies": {
+    "@rslib/core": "^1.1.3",
+    "@types/node": "^22.20.7",
+    "typescript": "~6.0.3"
+  }
 }

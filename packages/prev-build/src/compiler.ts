@@ -5,15 +5,13 @@ import type { CompilerOptions } from 'typescript'
 
 export type Compiler = typeof import('typescript')
 
-// NODE_OPTIONS 也会传给 pnpm、Vite 等进程。只在目标 CLI 内加载它自己的 TypeScript。
+// NODE_OPTIONS 也会传给 pnpm、Vite、vue-tsc 等进程。只在 tsc 进程内加载它自己的 TypeScript。
 export function loadCompiler(entry?: string): Compiler | undefined {
-  if (!entry || !/^(?:vue-tsc|_?tsc)(?:\.js)?$/.test(path.basename(entry))) return
+  if (!entry || !/^_?tsc(?:\.js)?$/.test(path.basename(entry))) return
   const file = realpathSync(entry)
-  const cli = createRequire(file)
   if (/[\\/]typescript[\\/](?:bin[\\/]tsc|lib[\\/]_?tsc\.js)$/.test(file)) {
-    return cli('../lib/typescript.js')
+    return createRequire(file)('../lib/typescript.js')
   }
-  if (/[\\/]vue-tsc[\\/]bin[\\/]vue-tsc\.js$/.test(file)) return cli('typescript')
 }
 
 export interface Invocation {

@@ -1,6 +1,6 @@
 # prev-build
 
-FCov 构建前预加载工具：在构建根目录 `source` 一次 `prev.sh`，即可通过 `NODE_OPTIONS` 向当前 Shell 派生出的 `tsc` / `vue-tsc` 进程注入 `build-hooks.cjs`，自动按需生成 SourceMap 并将本次编译成功的 JS 产物汇总写入 `.fcov/nodejs/files.json`。
+FCov 构建前预加载工具：在构建根目录 `source` 一次 `prev.sh`，即可通过 `NODE_OPTIONS` 向当前 Shell 派生出的 `tsc` 进程注入 `build-hooks.cjs`，自动按需生成 SourceMap 并将本次编译成功的 JS 产物汇总写入 `.fcov/nodejs/files.json`。
 
 ## 单独测试一个项目
 
@@ -21,7 +21,7 @@ bash packages/prev-build/e2e/app/server/test.sh
 bash packages/prev-build/e2e/app/vue-project/test.sh  # 仅类型检查 + Vite，不生成清单
 bash packages/prev-build/e2e/apps/server1/test.sh
 bash packages/prev-build/e2e/apps/server2/test.sh
-bash packages/prev-build/e2e/vue-emit/test.sh
+bash packages/prev-build/e2e/vue-emit/test.sh         # vue-tsc 不生效，不生成清单
 bash packages/prev-build/e2e/references/shared/test.sh
 bash packages/prev-build/e2e/references/server/test.sh # tsc -b 同时构建依赖 shared
 ```
@@ -33,7 +33,7 @@ bash packages/prev-build/e2e/references/server/test.sh # tsc -b 同时构建依�
 ```bash
 bash packages/prev-build/e2e/apps/test.sh        # 两个 Node 服务并行
 bash packages/prev-build/e2e/app/test.sh         # Node + Vite，仅记录服务端
-bash packages/prev-build/e2e/mixed/test.sh       # tsc + vue-tsc 并行
+bash packages/prev-build/e2e/mixed/test.sh       # tsc + vue-tsc 并行，仅记录 tsc
 bash packages/prev-build/e2e/references/test.sh  # tsc -b 项目引用
 ```
 
@@ -86,7 +86,7 @@ pnpm --filter prev-build build
 
 ```bash
 source /abs/path/to/packages/prev-build/prev.sh
-# 之后照常执行 tsc / tsc -b / vue-tsc / pnpm build
+# 之后照常执行 tsc / tsc -b / pnpm build
 ```
 
 ### 方式三：POSIX `sh` 环境
@@ -119,9 +119,8 @@ FCOV_PREV_SH=/abs/path/to/prev.sh . /abs/path/to/prev.sh
 `NODE_OPTIONS` 会传递给所有 Node 子进程，但 hook 只在入口文件匹配以下目标 CLI 时加载该 CLI 对应的 TypeScript 并生效：
 
 - `typescript/bin/tsc`、`typescript/lib/tsc.js`、`typescript/lib/_tsc.js`
-- `vue-tsc/bin/vue-tsc.js`
 
-纯 Node 脚本、`vite`、`pnpm` 等其他进程会直接跳过，不受影响，也不会写入清单。
+纯 Node 脚本、`vue-tsc`、`vite`、`pnpm` 等其他进程会直接跳过，不受影响，也不会写入清单。
 
 ### 2. 自动跳过的调用
 
@@ -159,7 +158,7 @@ FCOV_PREV_SH=/abs/path/to/prev.sh . /abs/path/to/prev.sh
 
 构建完成后，下游插桩/分流脚本可直接依据 `$FCOV_FILES_MANIFEST`（即构建根目录下的 `.fcov/nodejs/files.json`）判断：
 
-- **文件存在且非空**：本次构建包含 `tsc` / `vue-tsc` 编译产物，可读取数组中的绝对路径逐一处理
+- **文件存在且非空**：本次构建包含 `tsc` 编译产物，可读取数组中的绝对路径逐一处理
 - **文件不存在或为空**：未命中目标编译器，或仅执行了 `--noEmit` / `emitDeclarationOnly` / 编译失败 / 非 TS 构建
 
 ---

@@ -162,7 +162,7 @@ test('P0: tsc 与 vue-tsc(type-check + Vite) 并行执行不误收集 Vite 产�
   })
 })
 
-test('P0: tsc 与 vue-tsc(实际输出 JS) 并行编译均进入清单并生成 sourcemap', async () => {
+test('P0: tsc 与 vue-tsc(实际输出 JS) 并行编译，仅 tsc 进入清单并生成 sourcemap', async () => {
   const serverDist = path.join(paths.appServer, 'dist')
   const vueEmitDist = path.join(paths.vueEmit, 'dist')
   cleanPaths([serverDist, vueEmitDist])
@@ -185,9 +185,9 @@ test('P0: tsc 与 vue-tsc(实际输出 JS) 并行编译均进入清单并生成 
     const helperJs = path.join(vueEmitDist, 'helper.js')
     const counterJs = path.join(vueEmitDist, 'Counter.vue.js')
     assertExternalSourceMap(serverJs)
-    assertExternalSourceMap(helperJs)
-    assertExternalSourceMap(counterJs)
-    assertManifestEquals(readManifest(manifestPath), [serverJs, helperJs, counterJs], manifestPath)
+    assertNoSourceMap(helperJs)
+    assertNoSourceMap(counterJs)
+    assertManifestEquals(readManifest(manifestPath), [serverJs], manifestPath)
   })
 })
 

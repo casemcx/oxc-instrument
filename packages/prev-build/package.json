@@ -1,7 +1,7 @@
 {
   "name": "prev-build",
   "version": "1.0.0",
-  "description": "FCov 构建前预加载：为 tsc 和 vue-tsc 生成源码映射并汇总编译产物",
+  "description": "FCov 构建前预加载：为 tsc 生成源码映射并汇总编译产物",
   "main": "dist/build-hooks.cjs",
   "files": [
     "prev.sh",

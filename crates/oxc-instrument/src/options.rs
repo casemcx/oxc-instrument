@@ -20,6 +20,10 @@ pub struct InstrumentOptions {
     pub functions: bool,
     /// 是否统计分支覆盖率
     pub branches: bool,
+    /// 当前代码到原始源码的 sourcemap JSON。传入后 `FileMeta` 坐标会映射回 `filename`
+    pub input_source_map: Option<String>,
+    /// 写入 `FileMeta.path` 与 Istanbul 覆盖率键的路径；默认使用 `filename`
+    pub coverage_path: Option<String>,
 }
 
 impl Default for InstrumentOptions {
@@ -31,6 +35,8 @@ impl Default for InstrumentOptions {
             statements: true,
             functions: true,
             branches: true,
+            input_source_map: None,
+            coverage_path: None,
         }
     }
 }

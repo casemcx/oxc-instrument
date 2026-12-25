@@ -24,6 +24,10 @@ pub struct InstrumentOptions {
     pub functions: Option<bool>,
     /// 统计分支覆盖率，默认 true
     pub branches: Option<bool>,
+    /// 当前代码到原始源码的 sourcemap JSON；传入后 FileMeta 坐标映射回 filename
+    pub input_source_map: Option<String>,
+    /// 写入 FileMeta.path 与覆盖率键的路径；默认使用 filename
+    pub coverage_path: Option<String>,
 }
 
 impl From<InstrumentOptions> for oxc_instrument::InstrumentOptions {
@@ -35,6 +39,8 @@ impl From<InstrumentOptions> for oxc_instrument::InstrumentOptions {
             statements: o.statements.unwrap_or(true),
             functions: o.functions.unwrap_or(true),
             branches: o.branches.unwrap_or(true),
+            input_source_map: o.input_source_map,
+            coverage_path: o.coverage_path,
         }
     }
 }

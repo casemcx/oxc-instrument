@@ -10,6 +10,7 @@ pub mod analysis;
 pub mod ast_plugin;
 pub mod meta;
 pub mod options;
+pub mod remap;
 pub mod source;
 
 pub use ast_plugin::{InstrumentPlugin, instrument_ast};
@@ -113,10 +114,26 @@ export const fallback = (v: string | null) => v ?? 'default'
             })
             .build(&program);
 
-        assert!(codegen.code.contains("import { register as __oxc_cov_register } from \"oxc-instrument-traffic\""));
-        assert!(codegen.code.contains(&format!("{}.f(", ast_out.coverage_var)));
-        assert!(codegen.code.contains(&format!("{}.s(", ast_out.coverage_var)));
-        assert!(codegen.code.contains(&format!("{}.b(", ast_out.coverage_var)));
+        assert!(
+            codegen.code.contains(
+                "import { register as __oxc_cov_register } from \"oxc-instrument-traffic\""
+            )
+        );
+        assert!(
+            codegen
+                .code
+                .contains(&format!("{}.f(", ast_out.coverage_var))
+        );
+        assert!(
+            codegen
+                .code
+                .contains(&format!("{}.s(", ast_out.coverage_var))
+        );
+        assert!(
+            codegen
+                .code
+                .contains(&format!("{}.b(", ast_out.coverage_var))
+        );
         assert!(!codegen.code.contains("export type Bar"));
         assert!(codegen.map.is_some());
     }
@@ -136,18 +153,28 @@ export const fallback = (v: string | null) => v ?? 'default'
             register_import: Some("register; evil()".to_string()),
             ..Default::default()
         };
-        let err = instrument("const x = 1", "/src/a.js", &bad_import).err().unwrap();
+        let err = instrument("const x = 1", "/src/a.js", &bad_import)
+            .err()
+            .unwrap();
         assert!(err.contains("invalid `registerImport`"));
     }
 
     #[test]
     fn preserves_directives_and_hashbang() {
-        let out = instrument("'use strict'\nconst a = 1\na", "/src/a.js", &InstrumentOptions::default())
-            .expect("directive");
+        let out = instrument(
+            "'use strict'\nconst a = 1\na",
+            "/src/a.js",
+            &InstrumentOptions::default(),
+        )
+        .expect("directive");
         assert!(out.code.starts_with("'use strict';var cov_"));
 
-        let hb = instrument("#!/usr/bin/env node\nconst a = 1", "/src/bin.js", &InstrumentOptions::default())
-            .expect("hashbang");
+        let hb = instrument(
+            "#!/usr/bin/env node\nconst a = 1",
+            "/src/bin.js",
+            &InstrumentOptions::default(),
+        )
+        .expect("hashbang");
         assert!(hb.code.starts_with("#!/usr/bin/env node\nvar cov_"));
     }
 
@@ -209,8 +236,7 @@ export { check, make }
             let generated = Codegen::new().build(&program).code;
 
             let reparse_alloc = Allocator::default();
-            let reparsed =
-                Parser::new(&reparse_alloc, &generated, SourceType::mjs()).parse();
+            let reparsed = Parser::new(&reparse_alloc, &generated, SourceType::mjs()).parse();
             assert!(
                 !reparsed.diagnostics.has_errors(),
                 "generated JS failed to parse:\n{generated}"

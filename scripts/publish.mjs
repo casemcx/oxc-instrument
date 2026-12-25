@@ -36,6 +36,8 @@ const REQUIRED_DIST_FILES = [
   'dist/native.d.ts',
   'dist/index.js',
   'dist/cli.js',
+  'dist/vite.js',
+  'dist/vite.d.ts',
 ]
 const isWin = process.platform === 'win32'
 const NPM_CMD = isWin ? 'npm.cmd' : 'npm'

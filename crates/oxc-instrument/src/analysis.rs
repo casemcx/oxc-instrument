@@ -94,7 +94,10 @@ pub fn is_exported_function_decl(stmt: &Statement) -> bool {
             matches!(d.declaration, Declaration::FunctionDeclaration(_))
         }
         Statement::ExportDefaultDeclaration(d) => {
-            matches!(d.declaration, ExportDefaultDeclarationKind::FunctionDeclaration(_))
+            matches!(
+                d.declaration,
+                ExportDefaultDeclarationKind::FunctionDeclaration(_)
+            )
         }
         _ => false,
     }
@@ -151,9 +154,14 @@ pub fn skip_statement(stmt: &Statement) -> bool {
                 || is_ts_only_declaration(&d.declaration)
         }
         Statement::ExportDefaultDeclaration(d) => {
-            matches!(d.declaration, ExportDefaultDeclarationKind::FunctionDeclaration(_))
-                || matches!(&d.declaration, ExportDefaultDeclarationKind::ClassDeclaration(c) if c.declare)
-                || matches!(&d.declaration, ExportDefaultDeclarationKind::TSInterfaceDeclaration(_))
+            matches!(
+                d.declaration,
+                ExportDefaultDeclarationKind::FunctionDeclaration(_)
+            ) || matches!(&d.declaration, ExportDefaultDeclarationKind::ClassDeclaration(c) if c.declare)
+                || matches!(
+                    &d.declaration,
+                    ExportDefaultDeclarationKind::TSInterfaceDeclaration(_)
+                )
         }
         Statement::TSEnumDeclaration(e) => e.r#const || e.declare,
         Statement::ClassDeclaration(c) => c.declare,

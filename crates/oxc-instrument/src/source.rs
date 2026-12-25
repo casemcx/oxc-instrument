@@ -38,7 +38,12 @@ pub fn instrument(
         .with_module(true);
     let ret = Parser::new(&allocator, source, source_type).parse();
     if ret.diagnostics.has_errors() {
-        let msg = ret.diagnostics.errors().map(|e| e.to_string()).collect::<Vec<_>>().join("\n");
+        let msg = ret
+            .diagnostics
+            .errors()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
         return Err(format!("failed to parse {filename}: {msg}"));
     }
 
@@ -62,7 +67,13 @@ pub fn instrument_program<'a>(
     }
 
     let hash = content_hash(source);
-    let meta = ins.meta.build_meta(filename, &hash);
+    let mut meta = ins.meta.build_meta(filename, &hash);
+    if let Some(map_json) = &options.input_source_map {
+        meta = crate::remap::remap_meta(&meta, source, map_json, filename)?;
+    }
+    if let Some(coverage_path) = &options.coverage_path {
+        meta.path = coverage_path.clone();
+    }
     let meta_json = meta.to_json_string();
 
     // 在文件头部注入初始化语句：位于指令（如 `"use strict"`）或 hashbang（`#!/usr/bin/env node`）之后
@@ -71,17 +82,32 @@ pub fn instrument_program<'a>(
         (None, Some(h)) => (h.span.end, "\n"),
         (None, None) => (0, ""),
     };
-    let header_code = ins.meta.build_header(&coverage_var, filename, &hash, &meta, &meta_json, options);
+    let header_path = options.coverage_path.as_deref().unwrap_or(filename);
+    let header_code = ins.meta.build_header(
+        &coverage_var,
+        header_path,
+        &hash,
+        &meta,
+        &meta_json,
+        options,
+    );
     let header = format!("{sep}{header_code}");
     let SourceInstrumenter { mut ms, .. } = ins;
-    ms.prepend_left(header_pos, header).map_err(|e| e.to_string())?;
+    ms.prepend_left(header_pos, header)
+        .map_err(|e| e.to_string())?;
 
     let map = ms.source_map(SourceMapOptions {
         include_content: true,
         source: Arc::from(filename),
         hires: Hires::Boundary,
     });
-    Ok(InstrumentOutput { code: ms.to_string(), map, coverage_var, meta, meta_json })
+    Ok(InstrumentOutput {
+        code: ms.to_string(),
+        map,
+        coverage_var,
+        meta,
+        meta_json,
+    })
 }
 
 struct SourceInstrumenter<'s, 'o> {
@@ -159,7 +185,9 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
     }
 
     fn function_body_pos(body: &FunctionBody) -> u32 {
-        body.directives.last().map_or(body.span.start + 1, |d| d.span.end)
+        body.directives
+            .last()
+            .map_or(body.span.start + 1, |d| d.span.end)
     }
 
     fn instrument_body(&mut self, body: &Statement, prefix: String) -> Option<usize> {
@@ -212,12 +240,20 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
         }
 
         let mut active: Option<ActiveBlock> = match (container_start, entry_counter) {
-            (Some(start), Some(counter)) => {
-                Some(ActiveBlock { start, end: start, stmts: 0, counter, carves: vec![] })
-            }
+            (Some(start), Some(counter)) => Some(ActiveBlock {
+                start,
+                end: start,
+                stmts: 0,
+                counter,
+                carves: vec![],
+            }),
             _ => None,
         };
-        let mut pending_container_start = if active.is_none() { container_start } else { None };
+        let mut pending_container_start = if active.is_none() {
+            container_start
+        } else {
+            None
+        };
         let mut terminated = false;
         let len = stmts.len();
 
@@ -227,7 +263,13 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
                     && let Some(blk) = active.take()
                     && blk.end > blk.start
                 {
-                    self.meta.emit_carved_block(blk.start, blk.end, blk.stmts, blk.counter, &blk.carves);
+                    self.meta.emit_carved_block(
+                        blk.start,
+                        blk.end,
+                        blk.stmts,
+                        blk.counter,
+                        &blk.carves,
+                    );
                 }
                 if is_exported_function_decl(stmt) {
                     self.pending_fn_start = Some(stmt.span().start);
@@ -249,7 +291,13 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
                 if let Some(blk) = active.take()
                     && blk.end > blk.start
                 {
-                    self.meta.emit_carved_block(blk.start, blk.end, blk.stmts, blk.counter, &blk.carves);
+                    self.meta.emit_carved_block(
+                        blk.start,
+                        blk.end,
+                        blk.stmts,
+                        blk.counter,
+                        &blk.carves,
+                    );
                 }
                 if let Some(sid) = stmt_counter {
                     let hdr_start = pending_container_start.take().unwrap_or(stmt.span().start);
@@ -278,7 +326,13 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
                     blk.end = hdr_end;
                     blk.stmts += 1;
                     blk.carves.extend(hdr_carves);
-                    self.meta.emit_carved_block(blk.start, blk.end, blk.stmts, blk.counter, &blk.carves);
+                    self.meta.emit_carved_block(
+                        blk.start,
+                        blk.end,
+                        blk.stmts,
+                        blk.counter,
+                        &blk.carves,
+                    );
                 } else if let Some(sid) = stmt_counter {
                     self.meta.emit_carved_block(
                         hdr_start,
@@ -347,13 +401,13 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
             if let Some(end) = container_end {
                 blk.end = blk.end.max(end);
             }
-            self.meta.emit_carved_block(blk.start, blk.end, blk.stmts, blk.counter, &blk.carves);
-        } else if !terminated
-            && let (Some(end), Some(counter)) = (container_end, entry_counter)
-        {
+            self.meta
+                .emit_carved_block(blk.start, blk.end, blk.stmts, blk.counter, &blk.carves);
+        } else if !terminated && let (Some(end), Some(counter)) = (container_end, entry_counter) {
             let close_pos = end.saturating_sub(1);
-            let last_end_line =
-                stmts.last().map_or(0, |s| self.meta.lines.line_at(s.span().end.saturating_sub(1)));
+            let last_end_line = stmts.last().map_or(0, |s| {
+                self.meta.lines.line_at(s.span().end.saturating_sub(1))
+            });
             if last_end_line > 0 && self.meta.lines.line_at(close_pos) > last_end_line {
                 self.meta.emit_block(Span::new(close_pos, end), 0, counter);
             }
@@ -405,16 +459,24 @@ impl<'s, 'o> SourceInstrumenter<'s, 'o> {
         if let Some(counter) = counter {
             if let Some(class) = extract_class_declaration(body) {
                 let hdr_end = class.body.span.start + 1;
-                self.meta.emit_block(Span::new(body.span().start, hdr_end), 1, counter);
+                self.meta
+                    .emit_block(Span::new(body.span().start, hdr_end), 1, counter);
             } else if is_control_flow_statement(body) {
                 let hdr_end = control_flow_header_end(&self.meta.lines, body);
                 let mut carves = vec![];
                 collect_control_flow_header_carves(body, &mut carves);
-                self.meta.emit_carved_block(body.span().start, hdr_end, 1, counter, &carves);
+                self.meta
+                    .emit_carved_block(body.span().start, hdr_end, 1, counter, &carves);
             } else {
                 let mut carves = vec![];
                 collect_nested_bodies(body, &mut carves);
-                self.meta.emit_carved_block(body.span().start, body.span().end, 1, counter, &carves);
+                self.meta.emit_carved_block(
+                    body.span().start,
+                    body.span().end,
+                    1,
+                    counter,
+                    &carves,
+                );
             }
         }
         self.visit_statement(body);
@@ -438,7 +500,8 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
                     .find('{')
                     .map_or(it.span.start, |i| it.span.start + i as u32);
                 self.open(brace_pos + 1, text);
-                self.meta.emit_block(it.span, 0, CounterRef::Statement { id: sid });
+                self.meta
+                    .emit_block(it.span, 0, CounterRef::Statement { id: sid });
             }
             return;
         }
@@ -452,8 +515,11 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
         self.visit_formal_parameters(&it.params);
         if let Some(body) = &it.body {
             let fn_counter = if self.options.functions {
-                let decl = pending_decl.unwrap_or_else(|| it.id.as_ref().map_or(it.span, |id| id.span));
-                let loc_span = pending_fn_start.map(|s| Span::new(s, it.span.end)).unwrap_or(it.span);
+                let decl =
+                    pending_decl.unwrap_or_else(|| it.id.as_ref().map_or(it.span, |id| id.span));
+                let loc_span = pending_fn_start
+                    .map(|s| Span::new(s, it.span.end))
+                    .unwrap_or(it.span);
                 let (fn_id, counter) = self.add_function(
                     it.id.as_ref().map(|id| id.name.as_str()),
                     pending_name,
@@ -466,7 +532,11 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
                 None
             };
             let block_start = pending_fn_start.unwrap_or_else(|| {
-                if it.is_function_declaration() { it.span.start } else { body.span.start }
+                if it.is_function_declaration() {
+                    it.span.start
+                } else {
+                    body.span.start
+                }
             });
             self.visit_block_statements(
                 &body.statements,
@@ -594,7 +664,9 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
             return;
         }
         let alt_span = it.alternate.as_ref().map_or(it.span, GetSpan::span);
-        let id = self.meta.add_branch("if", it.span, &[it.consequent.span(), alt_span]);
+        let id = self
+            .meta
+            .add_branch("if", it.span, &[it.consequent.span(), alt_span]);
         let (c0, c1) = (self.branch_counter(id, 0), self.branch_counter(id, 1));
 
         // 无 else 时先于 consequent 的 `}` 在 `it.span.end` 左侧插入 `else{...}`
@@ -634,7 +706,9 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
         if !self.options.branches {
             return walk::walk_logical_expression(self, it);
         }
-        let id = self.meta.add_branch("binary-expr", it.span, &[it.left.span(), it.right.span()]);
+        let id = self
+            .meta
+            .add_branch("binary-expr", it.span, &[it.left.span(), it.right.span()]);
         let (c0, c1) = (self.branch_counter(id, 0), self.branch_counter(id, 1));
         self.wrap_expression(it.left.span(), c0);
         self.wrap_expression(it.right.span(), c1);
@@ -663,7 +737,10 @@ impl<'a> Visit<'a> for SourceInstrumenter<'_, '_> {
             if let Some(test) = &case.test {
                 self.visit_expression(test);
             }
-            let pos = case.consequent.first().map_or(case.span.end, |s| s.span().start);
+            let pos = case
+                .consequent
+                .first()
+                .map_or(case.span.end, |s| s.span().start);
             let counter = self.branch_counter(id, idx);
             self.open(pos, format!("{counter};"));
             self.visit_block_statements(

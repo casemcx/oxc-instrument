@@ -87,9 +87,9 @@ pub fn clean_path(id: &str) -> &str {
 
 /// 64 位 FNV-1a 哈希
 pub fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// 用文件名 FNV-1a 低 32 位生成确定性覆盖率变量名（如 `cov_1a2b3c4d`）
@@ -113,7 +113,10 @@ impl<'s> LineIndex<'s> {
         let line_starts = std::iter::once(0)
             .chain(source.match_indices('\n').map(|(i, _)| i as u32 + 1))
             .collect();
-        Self { source, line_starts }
+        Self {
+            source,
+            line_starts,
+        }
     }
 
     pub fn source(&self) -> &'s str {
@@ -123,15 +126,27 @@ impl<'s> LineIndex<'s> {
     /// 字节偏移 -> istanbul 位置（line 从 1 开始，column 为 UTF-16 偏移、从 0 开始）
     pub fn pos(&self, offset: u32) -> Position {
         let clamped = (offset as usize).min(self.source.len()) as u32;
-        let line = self.line_starts.partition_point(|&s| s <= clamped).saturating_sub(1);
+        let line = self
+            .line_starts
+            .partition_point(|&s| s <= clamped)
+            .saturating_sub(1);
         let start = self.line_starts[line] as usize;
-        let column: usize = self.source[start..clamped as usize].chars().map(char::len_utf16).sum();
-        Position { line: line + 1, column }
+        let column: usize = self.source[start..clamped as usize]
+            .chars()
+            .map(char::len_utf16)
+            .sum();
+        Position {
+            line: line + 1,
+            column,
+        }
     }
 
     /// 将字节区间 Span 转换为 istanbul `{ start, end }` 范围
     pub fn loc(&self, span: Span) -> Range {
-        Range { start: self.pos(span.start), end: self.pos(span.end) }
+        Range {
+            start: self.pos(span.start),
+            end: self.pos(span.end),
+        }
     }
 
     /// 获取 Span 起始位置所在的 1-based 行号
@@ -292,7 +307,11 @@ impl<'s> MetaCollector<'s> {
         };
 
         for c in merged {
-            let seg_start = if cursor == start { cursor } else { advance_tail(cursor, c.start) };
+            let seg_start = if cursor == start {
+                cursor
+            } else {
+                advance_tail(cursor, c.start)
+            };
             let seg_end = self.lines.trim_end(seg_start, c.start);
             if seg_end > seg_start {
                 let s = if !stmts_assigned {
@@ -360,7 +379,11 @@ impl<'s> MetaCollector<'s> {
             );
         }
         // 使用 JSON.parse 解析字面量字符串，减小大型对象字面量的 JS 引擎解析开销
-        let zeros = |n: usize| (0..n).map(|i| (i.to_string(), json!(0))).collect::<Map<_, _>>();
+        let zeros = |n: usize| {
+            (0..n)
+                .map(|i| (i.to_string(), json!(0)))
+                .collect::<Map<_, _>>()
+        };
         let b: Map<_, _> = self
             .branch_sizes
             .iter()
@@ -391,5 +414,9 @@ impl<'s> MetaCollector<'s> {
 }
 
 fn indexed_map<T: Clone>(items: &[T]) -> BTreeMap<String, T> {
-    items.iter().enumerate().map(|(i, item)| (i.to_string(), item.clone())).collect()
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (i.to_string(), item.clone()))
+        .collect()
 }

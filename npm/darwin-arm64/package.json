@@ -19,6 +19,10 @@
       "types": "./dist/compiler.d.ts",
       "default": "./dist/compiler.js"
     },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
     "./native": "./bin/instrument.node",
     "./package.json": "./package.json"
   },

@@ -594,7 +594,25 @@ const coverage = await page.evaluate(() => window.__traffic_coverage__['red'])
 
 ---
 
-## 七、发布
+## 七、Vite 插件
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite'
+import { oxcInstrumentVite } from '@oxc/instrument/vite'
+
+export default defineConfig({
+  plugins: [oxcInstrumentVite()],
+  build: { sourcemap: true }, // Vue SFC 回映依赖中间 sourcemap；`vite dev` 默认已开启
+})
+```
+
+- JS / TS / JSX / TSX 在 Vite 编译前插桩，覆盖率坐标对应源码。
+- `.vue` 在 `@vitejs/plugin-vue` 编译后插桩，并把计数点映射回 `.vue`。`vite build` 默认不生成 sourcemap，此时会跳过 Vue 模块并给出警告。
+- 默认写入 `globalThis.__coverage__`。也可传 `runtime` 或 `globalRegister`。
+- `enabled: false` 可关闭；SSR 产物默认不插桩。
+
+## 八、发布
 
 平台子包按构建环境拆分：**darwin 在 macOS 宿主机本地构建，Linux（glibc）在 docker-compose 容器内构建**，最后统一发布主包（暂不发布 win32）。
 
